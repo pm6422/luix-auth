@@ -1,16 +1,25 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import {
   ActionIconButton,
   BaseDialog,
   Button,
   ConfirmDialog,
   Dialog,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   InlineLoading,
   Input,
-  Label,
   LoadingButton,
   PageHeader,
+  RequiredFormLabel,
   Select,
   SelectContent,
   SelectItem,
@@ -30,9 +39,216 @@ import { toast } from "sonner";
 import { CopyButton } from "@/components/copy-button";
 import { SegmentedTabs } from "@/components/segmented-tabs";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  isValidEmail,
+  isValidHttpUrl,
+  isValidSmtpHost,
+  optionalTrimmedMax,
+  requiredEmailSchema,
+  requiredTrimmed,
+  slugSchema,
+} from "@/lib/validation";
 import { connectorsApi, type ConnectorView } from "../api";
 
 const MASK = "••••••••";
+
+function buildConnectorSchema(
+  category: "social" | "email",
+  isEditing: boolean,
+) {
+  return z
+    .object({
+      name: requiredTrimmed("请输入显示名称", 64),
+      slug: isEditing ? z.string() : slugSchema,
+      connectorKey: z.string(),
+      enabled: z.boolean(),
+      clientId: z.string(),
+      clientSecret: z.string(),
+      issuerUri: z.string(),
+      authorizationEndpoint: z.string(),
+      tokenEndpoint: z.string(),
+      userInfoEndpoint: z.string(),
+      host: z.string(),
+      port: z.string(),
+      username: z.string(),
+      password: z.string(),
+      fromEmail: z.string(),
+      fromName: optionalTrimmedMax(100, "发件人名称"),
+      secure: z.boolean(),
+    })
+    .superRefine((values, ctx) => {
+      if (category === "social") {
+        if (!values.clientId.trim()) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["clientId"],
+            message: "请输入 Client ID",
+          });
+        }
+        if (!isEditing && !values.clientSecret.trim()) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["clientSecret"],
+            message: "请输入 Client Secret",
+          });
+        }
+        if (values.connectorKey === "generic_oidc") {
+          if (!values.issuerUri.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["issuerUri"],
+              message: "请输入 Issuer URI",
+            });
+          } else if (!isValidHttpUrl(values.issuerUri)) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["issuerUri"],
+              message: "Issuer URI 需为有效的 http:// 或 https:// 地址",
+            });
+          }
+        } else if (
+          values.connectorKey === "google" &&
+          values.issuerUri.trim() &&
+          !isValidHttpUrl(values.issuerUri)
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["issuerUri"],
+            message: "Issuer URI 需为有效的 http:// 或 https:// 地址",
+          });
+        }
+        if (values.connectorKey === "generic_oauth2") {
+          const endpoints: Array<[keyof typeof values, string]> = [
+            ["authorizationEndpoint", "Authorization Endpoint"],
+            ["tokenEndpoint", "Token Endpoint"],
+            ["userInfoEndpoint", "UserInfo Endpoint"],
+          ];
+          for (const [key, label] of endpoints) {
+            const raw = String(values[key] ?? "").trim();
+            if (!raw) {
+              ctx.addIssue({
+                code: "custom",
+                path: [key],
+                message: `请输入 ${label}`,
+              });
+            } else if (!isValidHttpUrl(raw)) {
+              ctx.addIssue({
+                code: "custom",
+                path: [key],
+                message: `${label} 需为有效的 http:// 或 https:// 地址`,
+              });
+            }
+          }
+        }
+      } else {
+        if (!values.host.trim()) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["host"],
+            message: "请输入 SMTP Host",
+          });
+        } else if (!isValidSmtpHost(values.host)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["host"],
+            message: "请输入有效的主机名（不要包含 http:// 或路径）",
+          });
+        }
+        const portTrimmed = values.port.trim();
+        const portNum = Number(portTrimmed);
+        if (
+          !/^\d+$/.test(portTrimmed) ||
+          !Number.isSafeInteger(portNum) ||
+          portNum < 1 ||
+          portNum > 65535
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["port"],
+            message: "SMTP 端口需为 1–65535 之间的整数",
+          });
+        }
+        if (!values.fromEmail.trim()) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["fromEmail"],
+            message: "请输入发件邮箱",
+          });
+        } else if (!isValidEmail(values.fromEmail)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["fromEmail"],
+            message: "请输入有效的发件邮箱地址",
+          });
+        }
+      }
+    });
+}
+
+type ConnectorFormValues = z.infer<ReturnType<typeof buildConnectorSchema>>;
+
+const testEmailSchema = z.object({
+  to: requiredEmailSchema,
+});
+
+type TestEmailFormValues = z.infer<typeof testEmailSchema>;
+
+function makeDefaultValues(category: "social" | "email"): ConnectorFormValues {
+  return {
+    name: category === "social" ? "Google" : "SMTP",
+    slug: category === "social" ? "google" : "smtp",
+    connectorKey: category === "social" ? "google" : "smtp",
+    enabled: true,
+    clientId: "",
+    clientSecret: "",
+    issuerUri: "",
+    authorizationEndpoint: "",
+    tokenEndpoint: "",
+    userInfoEndpoint: "",
+    host: "",
+    port: "465",
+    username: "",
+    password: "",
+    fromEmail: "",
+    fromName: "Luix Passport",
+    secure: true,
+  };
+}
+
+function buildConfigPayload(
+  category: "social" | "email",
+  values: ConnectorFormValues,
+): Record<string, unknown> {
+  if (category === "social") {
+    const cfg: Record<string, unknown> = {
+      clientId: values.clientId.trim(),
+      clientSecret: values.clientSecret,
+    };
+    if (
+      values.connectorKey === "generic_oidc" ||
+      values.connectorKey === "google"
+    ) {
+      if (values.issuerUri.trim()) {
+        cfg.issuerUri = values.issuerUri.trim();
+      }
+    }
+    if (values.connectorKey === "generic_oauth2") {
+      cfg.authorizationEndpoint = values.authorizationEndpoint.trim();
+      cfg.tokenEndpoint = values.tokenEndpoint.trim();
+      cfg.userInfoEndpoint = values.userInfoEndpoint.trim();
+    }
+    return cfg;
+  }
+  return {
+    host: values.host.trim(),
+    port: Number(values.port.trim()),
+    secure: values.secure,
+    username: values.username.trim(),
+    password: values.password,
+    fromEmail: values.fromEmail.trim(),
+    fromName: values.fromName.trim(),
+  };
+}
 
 export function ConnectorsPage() {
   const qc = useQueryClient();
@@ -40,15 +256,27 @@ export function ConnectorsPage() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ConnectorView | null>(null);
-  const [slug, setSlug] = useState("google");
-  const [connectorKey, setConnectorKey] = useState("google");
-  const [name, setName] = useState("Google");
-  const [enabled, setEnabled] = useState(true);
-  const [config, setConfig] = useState<Record<string, unknown>>({});
-
   const [deleteTarget, setDeleteTarget] = useState<ConnectorView | null>(null);
   const [testTarget, setTestTarget] = useState<ConnectorView | null>(null);
-  const [testEmailTo, setTestEmailTo] = useState("");
+
+  const schema = useMemo(
+    () => buildConnectorSchema(category, Boolean(editing)),
+    [category, editing],
+  );
+
+  const form = useForm<ConnectorFormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: makeDefaultValues("social"),
+  });
+
+  const testEmailForm = useForm<TestEmailFormValues>({
+    resolver: zodResolver(testEmailSchema),
+    mode: "onTouched",
+    defaultValues: { to: "" },
+  });
+
+  const connectorKey = form.watch("connectorKey");
 
   const { data: items = [], isLoading } = useQuery({
     queryKey: ["connectors", category],
@@ -57,56 +285,52 @@ export function ConnectorsPage() {
 
   const openCreate = () => {
     setEditing(null);
-    if (category === "social") {
-      setSlug("google");
-      setConnectorKey("google");
-      setName("Google");
-      setConfig({ clientId: "", clientSecret: "" });
-    } else {
-      setSlug("smtp");
-      setConnectorKey("smtp");
-      setName("SMTP");
-      setConfig({
-        host: "",
-        port: 465,
-        secure: true,
-        username: "",
-        password: "",
-        fromEmail: "",
-        fromName: "Luix Passport",
-      });
-    }
-    setEnabled(true);
+    form.reset(makeDefaultValues(category));
     setDialogOpen(true);
   };
 
   const openEdit = (item: ConnectorView) => {
     setEditing(item);
-    setSlug(item.slug);
-    setConnectorKey(item.connectorKey);
-    setName(item.name);
-    setEnabled(item.enabled);
-    setConfig({ ...item.config });
+    form.reset({
+      name: item.name,
+      slug: item.slug,
+      connectorKey: item.connectorKey,
+      enabled: item.enabled,
+      clientId: String(item.config.clientId || ""),
+      clientSecret: String(item.config.clientSecret || ""),
+      issuerUri: String(item.config.issuerUri || ""),
+      authorizationEndpoint: String(item.config.authorizationEndpoint || ""),
+      tokenEndpoint: String(item.config.tokenEndpoint || ""),
+      userInfoEndpoint: String(item.config.userInfoEndpoint || ""),
+      host: String(item.config.host || ""),
+      port: String(item.config.port || 465),
+      username: String(item.config.username || ""),
+      password: String(item.config.password || ""),
+      fromEmail: String(item.config.fromEmail || ""),
+      fromName: String(item.config.fromName || ""),
+      secure: Boolean(item.config.secure),
+    });
     setDialogOpen(true);
   };
 
   const saveMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (values: ConnectorFormValues) => {
+      const payloadConfig = buildConfigPayload(category, values);
       if (editing) {
         return connectorsApi.update(editing.id, {
-          name: name.trim(),
-          config,
-          enabled,
+          name: values.name.trim(),
+          config: payloadConfig,
+          enabled: values.enabled,
           sortOrder: editing.sortOrder,
         });
       }
       return connectorsApi.create({
-        slug: slug.trim().toLowerCase(),
-        connectorKey,
+        slug: values.slug.trim().toLowerCase(),
+        connectorKey: values.connectorKey,
         category,
-        name: name.trim(),
-        config,
-        enabled,
+        name: values.name.trim(),
+        config: payloadConfig,
+        enabled: values.enabled,
       });
     },
     onSuccess: async () => {
@@ -128,24 +352,15 @@ export function ConnectorsPage() {
   });
 
   const testMailMutation = useMutation({
-    mutationFn: () =>
-      connectorsApi.sendTestEmail(testTarget!.id, testEmailTo.trim()),
+    mutationFn: (values: TestEmailFormValues) =>
+      connectorsApi.sendTestEmail(testTarget!.id, values.to.trim()),
     onSuccess: () => {
       toast.success("测试邮件已发送");
       setTestTarget(null);
-      setTestEmailTo("");
+      testEmailForm.reset({ to: "" });
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   });
-
-  const setCfg = (key: string, value: unknown) => {
-    setConfig((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    saveMutation.mutate();
-  };
 
   return (
     <div className="space-y-5 pb-8">
@@ -256,7 +471,10 @@ export function ConnectorsPage() {
                       variant="secondary"
                       size="sm"
                       className="rounded-xl text-xs h-8"
-                      onClick={() => setTestTarget(item)}
+                      onClick={() => {
+                        testEmailForm.reset({ to: "" });
+                        setTestTarget(item);
+                      }}
                     >
                       发送测试邮件
                     </Button>
@@ -296,243 +514,481 @@ export function ConnectorsPage() {
             </>
           }
         >
-          <form id="connector-form" onSubmit={handleSubmit} className="space-y-4">
-            {!editing && category === "social" && (
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">连接器类型</Label>
-                <Select
-                  value={connectorKey}
-                  onValueChange={(v) => {
-                    setConnectorKey(v);
-                    setSlug(v);
-                    setName(
-                      v === "google"
-                        ? "Google"
-                        : v === "github"
-                          ? "GitHub"
-                          : v === "generic_oidc"
-                            ? "Custom OIDC"
-                            : "Custom OAuth2",
-                    );
-                  }}
-                >
-                  <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="google">Google (OIDC + PKCE)</SelectItem>
-                    <SelectItem value="github">GitHub (OAuth2)</SelectItem>
-                    <SelectItem value="generic_oidc">通用 OIDC</SelectItem>
-                    <SelectItem value="generic_oauth2">通用 OAuth2</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+          <Form {...form}>
+            <form
+              id="connector-form"
+              noValidate
+              onSubmit={form.handleSubmit((values) =>
+                saveMutation.mutate(values),
+              )}
+              className="space-y-4"
+            >
+              {!editing && category === "social" && (
+                <FormField
+                  control={form.control}
+                  name="connectorKey"
+                  render={({ field }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel className="text-xs font-medium">
+                        连接器类型
+                      </FormLabel>
+                      <Select
+                        value={field.value}
+                        onValueChange={(v) => {
+                          field.onChange(v);
+                          form.setValue("slug", v);
+                          form.setValue(
+                            "name",
+                            v === "google"
+                              ? "Google"
+                              : v === "github"
+                                ? "GitHub"
+                                : v === "generic_oidc"
+                                  ? "Custom OIDC"
+                                  : "Custom OAuth2",
+                          );
+                          form.clearErrors([
+                            "issuerUri",
+                            "authorizationEndpoint",
+                            "tokenEndpoint",
+                            "userInfoEndpoint",
+                          ]);
+                        }}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="google">
+                            Google (OIDC + PKCE)
+                          </SelectItem>
+                          <SelectItem value="github">
+                            GitHub (OAuth2)
+                          </SelectItem>
+                          <SelectItem value="generic_oidc">
+                            通用 OIDC
+                          </SelectItem>
+                          <SelectItem value="generic_oauth2">
+                            通用 OAuth2
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">显示名称</Label>
-                <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="name"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <RequiredFormLabel
+                        required
+                        className="text-xs font-medium"
+                      >
+                        显示名称
+                      </RequiredFormLabel>
+                      <FormControl>
+                        <Input
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="slug"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <RequiredFormLabel
+                        required
+                        className="text-xs font-medium"
+                      >
+                        Slug 标识
+                      </RequiredFormLabel>
+                      <FormControl>
+                        <Input
+                          disabled={Boolean(editing)}
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Slug 标识</Label>
-                <Input
-                  value={slug}
-                  disabled={Boolean(editing)}
-                  onChange={(e) => setSlug(e.target.value)}
-                  required
-                  className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                />
-              </div>
-            </div>
 
-            {category === "social" ? (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">Client ID</Label>
-                    <Input
-                      value={String(config.clientId || "")}
-                      onChange={(e) => setCfg("clientId", e.target.value)}
-                      required
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+              {category === "social" ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="clientId"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <RequiredFormLabel
+                            required
+                            className="text-xs font-medium"
+                          >
+                            Client ID
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="clientSecret"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          {editing ? (
+                            <FormLabel className="text-xs font-medium">
+                              Client Secret
+                            </FormLabel>
+                          ) : (
+                            <RequiredFormLabel
+                              required
+                              className="text-xs font-medium"
+                            >
+                              Client Secret
+                            </RequiredFormLabel>
+                          )}
+                          <FormControl>
+                            <Input
+                              type="password"
+                              placeholder={
+                                editing ? `留空或 ${MASK} 保留原值` : ""
+                              }
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">Client Secret</Label>
-                    <Input
-                      type="password"
-                      value={String(config.clientSecret || "")}
-                      onChange={(e) => setCfg("clientSecret", e.target.value)}
-                      placeholder={editing ? `留空或 ${MASK} 保留原值` : ""}
-                      required={!editing}
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                    />
-                  </div>
-                </div>
 
-                {(connectorKey === "generic_oidc" ||
-                  connectorKey === "google") && (
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">
-                      Issuer URI
-                      {connectorKey === "google" ? "（默认 Google）" : ""}
-                    </Label>
-                    <Input
-                      value={String(config.issuerUri || "")}
-                      onChange={(e) => setCfg("issuerUri", e.target.value)}
-                      placeholder={
-                        connectorKey === "google"
-                          ? "https://accounts.google.com"
-                          : "https://idp.example.com"
-                      }
-                      required={connectorKey === "generic_oidc"}
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                  {(connectorKey === "generic_oidc" ||
+                    connectorKey === "google") && (
+                    <FormField
+                      control={form.control}
+                      name="issuerUri"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          {connectorKey === "generic_oidc" ? (
+                            <RequiredFormLabel
+                              required
+                              className="text-xs font-medium"
+                            >
+                              Issuer URI
+                            </RequiredFormLabel>
+                          ) : (
+                            <FormLabel className="text-xs font-medium">
+                              Issuer URI（默认 Google）
+                            </FormLabel>
+                          )}
+                          <FormControl>
+                            <Input
+                              placeholder={
+                                connectorKey === "google"
+                                  ? "https://accounts.google.com"
+                                  : "https://idp.example.com"
+                              }
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
-                  </div>
-                )}
+                  )}
 
-                {connectorKey === "generic_oauth2" && (
-                  <div className="space-y-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">
-                        Authorization Endpoint
-                      </Label>
-                      <Input
-                        value={String(config.authorizationEndpoint || "")}
-                        onChange={(e) =>
-                          setCfg("authorizationEndpoint", e.target.value)
-                        }
-                        required
-                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                  {connectorKey === "generic_oauth2" && (
+                    <div className="space-y-3">
+                      <FormField
+                        control={form.control}
+                        name="authorizationEndpoint"
+                        render={({ field, fieldState }) => (
+                          <FormItem className="space-y-1.5">
+                            <RequiredFormLabel
+                              required
+                              className="text-xs font-medium"
+                            >
+                              Authorization Endpoint
+                            </RequiredFormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="https://idp.example.com/authorize"
+                                aria-invalid={fieldState.invalid}
+                                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="tokenEndpoint"
+                        render={({ field, fieldState }) => (
+                          <FormItem className="space-y-1.5">
+                            <RequiredFormLabel
+                              required
+                              className="text-xs font-medium"
+                            >
+                              Token Endpoint
+                            </RequiredFormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="https://idp.example.com/token"
+                                aria-invalid={fieldState.invalid}
+                                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="userInfoEndpoint"
+                        render={({ field, fieldState }) => (
+                          <FormItem className="space-y-1.5">
+                            <RequiredFormLabel
+                              required
+                              className="text-xs font-medium"
+                            >
+                              UserInfo Endpoint
+                            </RequiredFormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="https://idp.example.com/userinfo"
+                                aria-invalid={fieldState.invalid}
+                                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">
-                        Token Endpoint
-                      </Label>
-                      <Input
-                        value={String(config.tokenEndpoint || "")}
-                        onChange={(e) =>
-                          setCfg("tokenEndpoint", e.target.value)
-                        }
-                        required
-                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">
-                        UserInfo Endpoint
-                      </Label>
-                      <Input
-                        value={String(config.userInfoEndpoint || "")}
-                        onChange={(e) =>
-                          setCfg("userInfoEndpoint", e.target.value)
-                        }
-                        required
-                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <Label className="text-xs font-medium">SMTP Host</Label>
-                    <Input
-                      value={String(config.host || "")}
-                      onChange={(e) => setCfg("host", e.target.value)}
-                      placeholder="smtp.resend.com"
-                      required
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                  )}
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <FormField
+                      control={form.control}
+                      name="host"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5 sm:col-span-2">
+                          <RequiredFormLabel
+                            required
+                            className="text-xs font-medium"
+                          >
+                            SMTP Host
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="smtp.resend.com"
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="port"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <RequiredFormLabel
+                            required
+                            className="text-xs font-medium"
+                          >
+                            端口
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">端口</Label>
-                    <Input
-                      type="number"
-                      value={Number(config.port || 465)}
-                      onChange={(e) => setCfg("port", Number(e.target.value))}
-                      required
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="username"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <FormLabel className="text-xs font-medium">
+                            用户名
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="password"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <FormLabel className="text-xs font-medium">
+                            密码 / API Key
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              type="password"
+                              placeholder={
+                                editing ? `留空或 ${MASK} 保留原值` : ""
+                              }
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
                   </div>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">用户名</Label>
-                    <Input
-                      value={String(config.username || "")}
-                      onChange={(e) => setCfg("username", e.target.value)}
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="fromEmail"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <RequiredFormLabel
+                            required
+                            className="text-xs font-medium"
+                          >
+                            发件邮箱
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="noreply@example.com"
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="fromName"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <FormLabel className="text-xs font-medium">
+                            发件人名称
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="Luix Passport"
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">密码 / API Key</Label>
-                    <Input
-                      type="password"
-                      value={String(config.password || "")}
-                      onChange={(e) => setCfg("password", e.target.value)}
-                      placeholder={editing ? `留空或 ${MASK} 保留原值` : ""}
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                    />
-                  </div>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">发件邮箱</Label>
-                    <Input
-                      value={String(config.fromEmail || "")}
-                      onChange={(e) => setCfg("fromEmail", e.target.value)}
-                      placeholder="noreply@example.com"
-                      required
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-medium">发件人名称</Label>
-                    <Input
-                      value={String(config.fromName || "")}
-                      onChange={(e) => setCfg("fromName", e.target.value)}
-                      placeholder="Luix Passport"
-                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-medium">隐式 TLS (465)</div>
-                    <p className="text-xs text-muted-foreground">
-                      关闭时使用 STARTTLS（通常为 587 端口）。
-                    </p>
-                  </div>
-                  <Switch
-                    checked={Boolean(config.secure)}
-                    onCheckedChange={(v) => setCfg("secure", v)}
+                  <FormField
+                    control={form.control}
+                    name="secure"
+                    render={({ field }) => (
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-sm font-medium">
+                            隐式 TLS (465)
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            关闭时使用 STARTTLS（通常为 587 端口）。
+                          </p>
+                        </div>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </div>
+                    )}
                   />
                 </div>
-              </div>
-            )}
+              )}
 
-            <div className="flex items-center justify-between pt-2 border-t border-border/40">
-              <div className="text-sm font-medium">启用连接器</div>
-              <Switch checked={enabled} onCheckedChange={setEnabled} />
-            </div>
-          </form>
+              <FormField
+                control={form.control}
+                name="enabled"
+                render={({ field }) => (
+                  <div className="flex items-center justify-between pt-2 border-t border-border/40">
+                    <div className="text-sm font-medium">启用连接器</div>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </div>
+                )}
+              />
+            </form>
+          </Form>
         </BaseDialog>
       </Dialog>
 
       {/* Send test email */}
       <Dialog
         open={Boolean(testTarget)}
-        onOpenChange={(open) => !open && setTestTarget(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTestTarget(null);
+            testEmailForm.reset({ to: "" });
+          }
+        }}
       >
         {testTarget && (
           <BaseDialog
@@ -541,18 +997,22 @@ export function ConnectorsPage() {
             footer={
               <>
                 <Button
+                  type="button"
                   variant="secondary"
                   size="sm"
                   className="rounded-xl"
-                  onClick={() => setTestTarget(null)}
+                  onClick={() => {
+                    setTestTarget(null);
+                    testEmailForm.reset({ to: "" });
+                  }}
                 >
                   取消
                 </Button>
                 <LoadingButton
+                  type="submit"
+                  form="test-email-form"
                   size="sm"
                   loading={testMailMutation.isPending}
-                  disabled={!testEmailTo.trim()}
-                  onClick={() => testMailMutation.mutate()}
                   className="rounded-xl px-4"
                 >
                   发送测试
@@ -560,16 +1020,42 @@ export function ConnectorsPage() {
               </>
             }
           >
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">收件人邮箱</Label>
-              <Input
-                type="email"
-                value={testEmailTo}
-                onChange={(e) => setTestEmailTo(e.target.value)}
-                placeholder="you@example.com"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-              />
-            </div>
+            <Form {...testEmailForm}>
+              <form
+                id="test-email-form"
+                noValidate
+                onSubmit={testEmailForm.handleSubmit((values) =>
+                  testMailMutation.mutate(values),
+                )}
+              >
+                <FormField
+                  control={testEmailForm.control}
+                  name="to"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <RequiredFormLabel
+                        htmlFor="test-email-to"
+                        required
+                        className="text-xs font-medium"
+                      >
+                        收件人邮箱
+                      </RequiredFormLabel>
+                      <FormControl>
+                        <Input
+                          id="test-email-to"
+                          type="email"
+                          placeholder="you@example.com"
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </form>
+            </Form>
           </BaseDialog>
         )}
       </Dialog>

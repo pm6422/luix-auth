@@ -1,16 +1,25 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import {
   ActionIconButton,
   BaseDialog,
   Button,
   ConfirmDialog,
   Dialog,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   InlineLoading,
   Input,
-  Label,
   LoadingButton,
   PageHeader,
+  RequiredFormLabel,
   getErrorMessage,
 } from "@luixtech/ui";
 import {
@@ -21,18 +30,58 @@ import {
 import { toast } from "sonner";
 import { CopyButton } from "@/components/copy-button";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  intStringSchema,
+  optionalTrimmedMax,
+  requiredTrimmed,
+  resourceIndicatorSchema,
+  scopeNameSchema,
+} from "@/lib/validation";
 import { rbacApi, type ApiResource } from "../api";
+
+const createResourceSchema = z.object({
+  name: requiredTrimmed("请输入资源名称", 100),
+  indicator: resourceIndicatorSchema,
+  ttlSec: intStringSchema(60, 86400, "Access Token 有效期"),
+});
+
+type CreateResourceFormValues = z.infer<typeof createResourceSchema>;
+
+const EMPTY_RESOURCE: CreateResourceFormValues = {
+  name: "",
+  indicator: "",
+  ttlSec: "3600",
+};
+
+const createScopeSchema = z.object({
+  name: scopeNameSchema,
+  description: optionalTrimmedMax(200, "描述"),
+});
+
+type CreateScopeFormValues = z.infer<typeof createScopeSchema>;
+
+const EMPTY_SCOPE: CreateScopeFormValues = {
+  name: "",
+  description: "",
+};
 
 export function ApiResourcesPage() {
   const qc = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [indicator, setIndicator] = useState("");
-  const [ttlSec, setTtlSec] = useState(3600);
   const [scopeTarget, setScopeTarget] = useState<ApiResource | null>(null);
-  const [scopeName, setScopeName] = useState("");
-  const [scopeDesc, setScopeDesc] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ApiResource | null>(null);
+
+  const resourceForm = useForm<CreateResourceFormValues>({
+    resolver: zodResolver(createResourceSchema),
+    mode: "onTouched",
+    defaultValues: EMPTY_RESOURCE,
+  });
+
+  const scopeForm = useForm<CreateScopeFormValues>({
+    resolver: zodResolver(createScopeSchema),
+    mode: "onTouched",
+    defaultValues: EMPTY_SCOPE,
+  });
 
   const { data: resources = [], isLoading } = useQuery({
     queryKey: ["resources"],
@@ -46,17 +95,16 @@ export function ApiResourcesPage() {
   });
 
   const createResMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: CreateResourceFormValues) =>
       rbacApi.createResource({
-        name: name.trim(),
-        indicator: indicator.trim(),
-        accessTokenTtlSec: ttlSec || 3600,
+        name: values.name.trim(),
+        indicator: values.indicator.trim(),
+        accessTokenTtlSec: Number(values.ttlSec.trim()),
       }),
     onSuccess: async () => {
       toast.success("API 资源已创建");
       setCreateOpen(false);
-      setName("");
-      setIndicator("");
+      resourceForm.reset(EMPTY_RESOURCE);
       await qc.invalidateQueries({ queryKey: ["resources"] });
     },
     onError: (err) => toast.error(getErrorMessage(err)),
@@ -73,14 +121,13 @@ export function ApiResourcesPage() {
   });
 
   const createScopeMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: CreateScopeFormValues) =>
       rbacApi.createScope(scopeTarget!.id, {
-        name: scopeName.trim(),
-        description: scopeDesc.trim(),
+        name: values.name.trim(),
+        description: values.description.trim(),
       }),
     onSuccess: async () => {
-      setScopeName("");
-      setScopeDesc("");
+      scopeForm.reset(EMPTY_SCOPE);
       toast.success("权限点已添加");
       await qc.invalidateQueries({
         queryKey: ["resources", scopeTarget?.id, "scopes"],
@@ -101,11 +148,6 @@ export function ApiResourcesPage() {
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
-  const handleCreate = (e: FormEvent) => {
-    e.preventDefault();
-    createResMutation.mutate();
-  };
-
   return (
     <div className="space-y-5 pb-8">
       <PageHeader
@@ -114,7 +156,10 @@ export function ApiResourcesPage() {
         actions={
           <Button
             size="sm"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              resourceForm.reset(EMPTY_RESOURCE);
+              setCreateOpen(true);
+            }}
             className="gap-1.5 rounded-xl"
           >
             <AddCircleLinear size={16} />
@@ -155,7 +200,10 @@ export function ApiResourcesPage() {
                   variant="secondary"
                   size="sm"
                   className="rounded-xl text-xs gap-1.5 h-8"
-                  onClick={() => setScopeTarget(res)}
+                  onClick={() => {
+                    scopeForm.reset(EMPTY_SCOPE);
+                    setScopeTarget(res);
+                  }}
                 >
                   <KeyMinimalisticBoldDuotone size={14} />
                   <span>管理权限点</span>
@@ -178,7 +226,13 @@ export function ApiResourcesPage() {
       )}
 
       {/* Create API resource */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open) resourceForm.reset(EMPTY_RESOURCE);
+        }}
+      >
         <BaseDialog
           title="创建 API 资源"
           description="Indicator 需为全局唯一的 URI 标识符，M2M 令牌换取时通过 resource 参数指定。"
@@ -189,7 +243,10 @@ export function ApiResourcesPage() {
                 variant="secondary"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setCreateOpen(false)}
+                onClick={() => {
+                  setCreateOpen(false);
+                  resourceForm.reset(EMPTY_RESOURCE);
+                }}
               >
                 取消
               </Button>
@@ -205,51 +262,99 @@ export function ApiResourcesPage() {
             </>
           }
         >
-          <form
-            id="create-resource-form"
-            onSubmit={handleCreate}
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">资源名称</Label>
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：Scheduler API"
-                required
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+          <Form {...resourceForm}>
+            <form
+              id="create-resource-form"
+              noValidate
+              onSubmit={resourceForm.handleSubmit((values) =>
+                createResMutation.mutate(values),
+              )}
+              className="space-y-4"
+            >
+              <FormField
+                control={resourceForm.control}
+                name="name"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      资源名称
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="例如：Scheduler API"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Resource Indicator</Label>
-              <Input
-                value={indicator}
-                onChange={(e) => setIndicator(e.target.value)}
-                placeholder="https://api.example.com"
-                required
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+              <FormField
+                control={resourceForm.control}
+                name="indicator"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      Resource Indicator
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="https://api.example.com"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">
-                Access Token 有效期（秒）
-              </Label>
-              <Input
-                type="number"
-                min={60}
-                value={ttlSec}
-                onChange={(e) => setTtlSec(Number(e.target.value) || 3600)}
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
+              <FormField
+                control={resourceForm.control}
+                name="ttlSec"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      Access Token 有效期（秒）
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-          </form>
+            </form>
+          </Form>
         </BaseDialog>
       </Dialog>
 
       {/* Manage permissions */}
       <Dialog
         open={Boolean(scopeTarget)}
-        onOpenChange={(open) => !open && setScopeTarget(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setScopeTarget(null);
+            scopeForm.reset(EMPTY_SCOPE);
+          }
+        }}
       >
         {scopeTarget && (
           <BaseDialog
@@ -260,42 +365,77 @@ export function ApiResourcesPage() {
                 variant="secondary"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setScopeTarget(null)}
+                onClick={() => {
+                  setScopeTarget(null);
+                  scopeForm.reset(EMPTY_SCOPE);
+                }}
               >
                 关闭
               </Button>
             }
           >
             <div className="space-y-4">
-              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-end">
-                <div className="space-y-1">
-                  <Label className="text-xs font-medium">Scope 名称</Label>
-                  <Input
-                    value={scopeName}
-                    onChange={(e) => setScopeName(e.target.value)}
-                    placeholder="read:jobs"
-                    className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs font-medium">描述</Label>
-                  <Input
-                    value={scopeDesc}
-                    onChange={(e) => setScopeDesc(e.target.value)}
-                    placeholder="读取任务列表"
-                    className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-                  />
-                </div>
-                <LoadingButton
-                  size="sm"
-                  loading={createScopeMutation.isPending}
-                  disabled={!scopeName.trim()}
-                  onClick={() => createScopeMutation.mutate()}
-                  className="h-9 px-3 rounded-xl text-xs"
+              <Form {...scopeForm}>
+                <form
+                  noValidate
+                  onSubmit={scopeForm.handleSubmit((values) =>
+                    createScopeMutation.mutate(values),
+                  )}
+                  className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-start"
                 >
-                  添加
-                </LoadingButton>
-              </div>
+                  <FormField
+                    control={scopeForm.control}
+                    name="name"
+                    render={({ field, fieldState }) => (
+                      <FormItem className="space-y-1">
+                        <RequiredFormLabel
+                          required
+                          className="text-xs font-medium"
+                        >
+                          Scope 名称
+                        </RequiredFormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="read:jobs"
+                            aria-invalid={fieldState.invalid}
+                            className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={scopeForm.control}
+                    name="description"
+                    render={({ field, fieldState }) => (
+                      <FormItem className="space-y-1">
+                        <FormLabel className="text-xs font-medium">
+                          描述
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="读取任务列表"
+                            aria-invalid={fieldState.invalid}
+                            className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <LoadingButton
+                    type="submit"
+                    size="sm"
+                    loading={createScopeMutation.isPending}
+                    className="h-9 px-3 rounded-xl text-xs sm:mt-5"
+                  >
+                    添加
+                  </LoadingButton>
+                </form>
+              </Form>
 
               <div className="divide-y divide-border/40">
                 {scopes.map((s) => (

@@ -1,16 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm, type FieldErrors } from "react-hook-form";
 import { useNavigate, useParams } from "react-router-dom";
+import { z } from "zod";
 import {
   ActionIconButton,
   BackButton,
   Button,
   ConfirmDialog,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   InlineLoading,
   Input,
   Label,
   LoadingButton,
   PageHeader,
+  RequiredFormLabel,
   Select,
   SelectContent,
   SelectItem,
@@ -38,11 +48,20 @@ import {
   safeJsonParse,
   splitLines,
 } from "@/lib/format";
-import { appsApi, rbacApi, usersApi, type Application } from "../api";
+import {
+  intStringSchema,
+  optionalHexColorSchema,
+  optionalHttpUrlSchema,
+  optionalTrimmedMax,
+  requiredTrimmed,
+  validateOriginLines,
+  validateUriLines,
+} from "@/lib/validation";
+import { appsApi, rbacApi, usersApi } from "../api";
 
 type DetailTab = "general" | "secrets" | "branding" | "access" | "m2m_roles";
 
-interface BrandingForm {
+interface BrandingConfig {
   siteName: string;
   logoUrl: string;
   darkLogoUrl: string;
@@ -50,7 +69,7 @@ interface BrandingForm {
   brandColorDark: string;
 }
 
-const EMPTY_BRANDING: BrandingForm = {
+const EMPTY_BRANDING: BrandingConfig = {
   siteName: "",
   logoUrl: "",
   darkLogoUrl: "",
@@ -58,28 +77,118 @@ const EMPTY_BRANDING: BrandingForm = {
   brandColorDark: "",
 };
 
+function buildAppSettingsSchema(allowCustomScheme: boolean, isM2M: boolean) {
+  return z
+    .object({
+      name: requiredTrimmed("请输入应用名称", 100),
+      description: optionalTrimmedMax(500, "描述"),
+      redirectsText: z.string(),
+      postLogoutText: z.string(),
+      corsText: z.string(),
+      backchannelURI: isM2M ? z.string() : optionalHttpUrlSchema,
+      idTokenTTL: intStringSchema(60, 86400, "ID Token 有效期"),
+      refreshTTL: intStringSchema(60, 31536000, "Refresh Token 有效期"),
+      rotateRefresh: z.boolean(),
+      alwaysIssueRefresh: z.boolean(),
+      brandingEnabled: z.boolean(),
+      brandingSiteName: optionalTrimmedMax(100, "站点显示名称"),
+      brandingLogoUrl: optionalHttpUrlSchema,
+      brandingDarkLogoUrl: optionalHttpUrlSchema,
+      brandingColorLight: optionalHexColorSchema,
+      brandingColorDark: optionalHexColorSchema,
+      accessControlEnabled: z.boolean(),
+    })
+    .superRefine((values, ctx) => {
+      if (isM2M) return;
+      const redirectErr = validateUriLines(
+        values.redirectsText,
+        allowCustomScheme,
+      );
+      if (redirectErr) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["redirectsText"],
+          message: redirectErr,
+        });
+      }
+      const logoutErr = validateUriLines(
+        values.postLogoutText,
+        allowCustomScheme,
+      );
+      if (logoutErr) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["postLogoutText"],
+          message: logoutErr,
+        });
+      }
+      const corsErr = validateOriginLines(values.corsText);
+      if (corsErr) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["corsText"],
+          message: corsErr,
+        });
+      }
+    });
+}
+
+type AppSettingsFormValues = z.infer<ReturnType<typeof buildAppSettingsSchema>>;
+
+const GENERAL_FIELDS: ReadonlyArray<keyof AppSettingsFormValues> = [
+  "name",
+  "description",
+  "redirectsText",
+  "postLogoutText",
+  "corsText",
+  "backchannelURI",
+  "idTokenTTL",
+  "refreshTTL",
+];
+
+const BRANDING_FIELDS: ReadonlyArray<keyof AppSettingsFormValues> = [
+  "brandingSiteName",
+  "brandingLogoUrl",
+  "brandingDarkLogoUrl",
+  "brandingColorLight",
+  "brandingColorDark",
+];
+
+const EMPTY_FORM_VALUES: AppSettingsFormValues = {
+  name: "",
+  description: "",
+  redirectsText: "",
+  postLogoutText: "",
+  corsText: "",
+  backchannelURI: "",
+  idTokenTTL: "3600",
+  refreshTTL: "1209600",
+  rotateRefresh: true,
+  alwaysIssueRefresh: false,
+  brandingEnabled: false,
+  brandingSiteName: "",
+  brandingLogoUrl: "",
+  brandingDarkLogoUrl: "",
+  brandingColorLight: "",
+  brandingColorDark: "",
+  accessControlEnabled: false,
+};
+
+const secretNameSchema = z.object({
+  name: optionalTrimmedMax(64, "密钥名称"),
+});
+
+type SecretNameFormValues = z.infer<typeof secretNameSchema>;
+
 export function ApplicationDetailPage() {
   const { id = "" } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<DetailTab>("general");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [redirectsText, setRedirectsText] = useState("");
-  const [postLogoutText, setPostLogoutText] = useState("");
-  const [corsText, setCorsText] = useState("");
-  const [idTokenTTL, setIdTokenTTL] = useState(3600);
-  const [refreshTTL, setRefreshTTL] = useState(1209600);
-  const [rotateRefresh, setRotateRefresh] = useState(true);
-  const [alwaysIssueRefresh, setAlwaysIssueRefresh] = useState(false);
-  const [backchannelURI, setBackchannelURI] = useState("");
-  const [brandingEnabled, setBrandingEnabled] = useState(false);
-  const [branding, setBranding] = useState<BrandingForm>(EMPTY_BRANDING);
-  const [accessControlEnabled, setAccessControlEnabled] = useState(false);
-
-  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({});
-  const [newSecretName, setNewSecretName] = useState("");
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>(
+    {},
+  );
   const [ruleType, setRuleType] = useState<"user" | "user_role">("user_role");
   const [ruleTargetId, setRuleTargetId] = useState("");
   const [selectedM2MRoleId, setSelectedM2MRoleId] = useState("");
@@ -94,6 +203,27 @@ export function ApplicationDetailPage() {
   const isConfidential =
     app?.type === "traditional_web" || app?.type === "m2m";
   const isM2M = app?.type === "m2m";
+  const allowCustomScheme = app?.type === "native";
+
+  const settingsSchema = useMemo(
+    () => buildAppSettingsSchema(allowCustomScheme, isM2M),
+    [allowCustomScheme, isM2M],
+  );
+
+  const form = useForm<AppSettingsFormValues>({
+    resolver: zodResolver(settingsSchema),
+    mode: "onTouched",
+    defaultValues: EMPTY_FORM_VALUES,
+  });
+
+  const secretForm = useForm<SecretNameFormValues>({
+    resolver: zodResolver(secretNameSchema),
+    mode: "onTouched",
+    defaultValues: { name: "" },
+  });
+
+  const brandingEnabled = form.watch("brandingEnabled");
+  const accessControlEnabled = form.watch("accessControlEnabled");
 
   const { data: secrets = [] } = useQuery({
     queryKey: ["applications", id, "secrets"],
@@ -133,41 +263,54 @@ export function ApplicationDetailPage() {
 
   useEffect(() => {
     if (!app) return;
-    setName(app.name);
-    setDescription(app.description);
-    setRedirectsText(joinLines(app.redirectUris));
-    setPostLogoutText(joinLines(app.postLogoutRedirectUris));
-    setCorsText(joinLines(app.corsAllowedOrigins));
-    setIdTokenTTL(app.idTokenTtlSec);
-    setRefreshTTL(app.refreshTokenTtlSec);
-    setRotateRefresh(app.rotateRefreshToken);
-    setAlwaysIssueRefresh(app.alwaysIssueRefreshToken);
-    setBackchannelURI(app.backchannelLogoutUri || "");
-    setBrandingEnabled(app.brandingEnabled);
-    setBranding({
+    const parsedBranding: BrandingConfig = {
       ...EMPTY_BRANDING,
-      ...safeJsonParse<Partial<BrandingForm>>(app.brandingConfig, {}),
+      ...safeJsonParse<Partial<BrandingConfig>>(app.brandingConfig, {}),
+    };
+    form.reset({
+      name: app.name,
+      description: app.description,
+      redirectsText: joinLines(app.redirectUris),
+      postLogoutText: joinLines(app.postLogoutRedirectUris),
+      corsText: joinLines(app.corsAllowedOrigins),
+      backchannelURI: app.backchannelLogoutUri || "",
+      idTokenTTL: String(app.idTokenTtlSec),
+      refreshTTL: String(app.refreshTokenTtlSec),
+      rotateRefresh: app.rotateRefreshToken,
+      alwaysIssueRefresh: app.alwaysIssueRefreshToken,
+      brandingEnabled: app.brandingEnabled,
+      brandingSiteName: parsedBranding.siteName,
+      brandingLogoUrl: parsedBranding.logoUrl,
+      brandingDarkLogoUrl: parsedBranding.darkLogoUrl,
+      brandingColorLight: parsedBranding.brandColorLight,
+      brandingColorDark: parsedBranding.brandColorDark,
+      accessControlEnabled: app.accessControlEnabled,
     });
-    setAccessControlEnabled(app.accessControlEnabled);
-  }, [app]);
+  }, [app, form]);
 
   const saveMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: AppSettingsFormValues) =>
       appsApi.update(id, {
-        name: name.trim(),
-        description: description.trim(),
-        redirectUris: splitLines(redirectsText),
-        postLogoutRedirectUris: splitLines(postLogoutText),
-        corsAllowedOrigins: splitLines(corsText),
-        idTokenTtlSec: idTokenTTL || 3600,
-        refreshTokenTtlSec: refreshTTL || 1209600,
-        rotateRefreshToken: rotateRefresh,
-        alwaysIssueRefreshToken: alwaysIssueRefresh,
-        backchannelLogoutUri: backchannelURI.trim() || null,
+        name: values.name.trim(),
+        description: values.description.trim(),
+        redirectUris: splitLines(values.redirectsText),
+        postLogoutRedirectUris: splitLines(values.postLogoutText),
+        corsAllowedOrigins: splitLines(values.corsText),
+        idTokenTtlSec: Number(values.idTokenTTL.trim()),
+        refreshTokenTtlSec: Number(values.refreshTTL.trim()),
+        rotateRefreshToken: values.rotateRefresh,
+        alwaysIssueRefreshToken: values.alwaysIssueRefresh,
+        backchannelLogoutUri: values.backchannelURI.trim() || null,
         backchannelLogoutSessionRequired: false,
-        brandingEnabled,
-        brandingConfig: branding as unknown as Record<string, unknown>,
-        accessControlEnabled,
+        brandingEnabled: values.brandingEnabled,
+        brandingConfig: {
+          siteName: values.brandingSiteName.trim(),
+          logoUrl: values.brandingLogoUrl.trim(),
+          darkLogoUrl: values.brandingDarkLogoUrl.trim(),
+          brandColorLight: values.brandingColorLight.trim(),
+          brandColorDark: values.brandingColorDark.trim(),
+        },
+        accessControlEnabled: values.accessControlEnabled,
       }),
     onSuccess: async () => {
       toast.success("应用设置已保存");
@@ -176,11 +319,22 @@ export function ApplicationDetailPage() {
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
+  const handleInvalidSave = (errors: FieldErrors<AppSettingsFormValues>) => {
+    const hasGeneralError = GENERAL_FIELDS.some((key) => Boolean(errors[key]));
+    const hasBrandingError = BRANDING_FIELDS.some((key) => Boolean(errors[key]));
+    if (hasGeneralError && tab !== "general") {
+      setTab("general");
+    } else if (!isM2M && hasBrandingError && tab !== "branding") {
+      setTab("branding");
+    }
+    toast.error("请先修正表单中的错误项");
+  };
+
   const createSecretMutation = useMutation({
-    mutationFn: () =>
-      appsApi.createSecret(id, newSecretName.trim() || "Rotated Secret"),
+    mutationFn: (values: SecretNameFormValues) =>
+      appsApi.createSecret(id, values.name.trim() || "Rotated Secret"),
     onSuccess: async (sec) => {
-      setNewSecretName("");
+      secretForm.reset({ name: "" });
       setRevealedSecrets((prev) => ({ ...prev, [sec.id]: true }));
       toast.success("新密钥已生成");
       await qc.invalidateQueries({ queryKey: ["applications", id, "secrets"] });
@@ -297,7 +451,10 @@ export function ApplicationDetailPage() {
   return (
     <div className="space-y-6 pb-8">
       <div className="space-y-3">
-        <BackButton onClick={() => navigate("/applications")} label="返回应用列表" />
+        <BackButton
+          onClick={() => navigate("/applications")}
+          label="返回应用列表"
+        />
         <PageHeader
           title={app.name}
           description={`${appTypeLabel(app.type)} · App ID: ${app.id}`}
@@ -315,7 +472,10 @@ export function ApplicationDetailPage() {
               <LoadingButton
                 size="sm"
                 loading={saveMutation.isPending}
-                onClick={() => saveMutation.mutate()}
+                onClick={form.handleSubmit(
+                  (values) => saveMutation.mutate(values),
+                  handleInvalidSave,
+                )}
                 className="h-9 px-4 rounded-xl text-xs font-semibold"
               >
                 保存更改
@@ -327,176 +487,565 @@ export function ApplicationDetailPage() {
 
       <SegmentedTabs items={tabs} value={tab} onChange={setTab} />
 
-      {tab === "general" && (
-        <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="det-name" className="text-xs font-medium">
-                应用名称
-              </Label>
-              <Input
-                id="det-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+      <Form {...form}>
+        {tab === "general" && (
+          <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      htmlFor="det-name"
+                      required
+                      className="text-xs font-medium"
+                    >
+                      应用名称
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        id="det-name"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel
+                      htmlFor="det-desc"
+                      className="text-xs font-medium"
+                    >
+                      描述
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        id="det-desc"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="det-desc" className="text-xs font-medium">
-                描述
-              </Label>
-              <Input
-                id="det-desc"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+
+            {!isM2M && (
+              <>
+                <FormField
+                  control={form.control}
+                  name="redirectsText"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel
+                        htmlFor="det-redirects"
+                        className="text-xs font-medium"
+                      >
+                        Redirect URIs（每行一个，精确匹配）
+                      </FormLabel>
+                      <FormControl>
+                        <Textarea
+                          id="det-redirects"
+                          rows={3}
+                          aria-invalid={fieldState.invalid}
+                          className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="postLogoutText"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel
+                        htmlFor="det-logout"
+                        className="text-xs font-medium"
+                      >
+                        Post Sign-out Redirect URIs（每行一个）
+                      </FormLabel>
+                      <FormControl>
+                        <Textarea
+                          id="det-logout"
+                          rows={2}
+                          aria-invalid={fieldState.invalid}
+                          className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="corsText"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel
+                        htmlFor="det-cors"
+                        className="text-xs font-medium"
+                      >
+                        CORS Allowed Origins（每行一个，SPA 跨域调用必填）
+                      </FormLabel>
+                      <FormControl>
+                        <Textarea
+                          id="det-cors"
+                          rows={2}
+                          aria-invalid={fieldState.invalid}
+                          className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="backchannelURI"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel
+                        htmlFor="det-bcl"
+                        className="text-xs font-medium"
+                      >
+                        Backchannel Logout URI（可选）
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          id="det-bcl"
+                          placeholder="https://app.example.com/logout/backchannel"
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-border/40">
+              <FormField
+                control={form.control}
+                name="idTokenTTL"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      htmlFor="det-id-ttl"
+                      required
+                      className="text-xs font-medium"
+                    >
+                      ID Token 有效期（秒）
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        id="det-id-ttl"
+                        type="number"
+                        inputMode="numeric"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="refreshTTL"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      htmlFor="det-rt-ttl"
+                      required
+                      className="text-xs font-medium"
+                    >
+                      Refresh Token 有效期（秒）
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        id="det-rt-ttl"
+                        type="number"
+                        inputMode="numeric"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            {!isM2M && (
+              <div className="divide-y divide-border/40">
+                <FormField
+                  control={form.control}
+                  name="rotateRefresh"
+                  render={({ field }) => (
+                    <div className="flex items-center justify-between gap-4 py-3">
+                      <div>
+                        <div className="text-sm font-medium">
+                          Refresh Token 轮换
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          机密客户端在超过 70% 生命周期时自动签发新 Refresh
+                          Token。
+                        </p>
+                      </div>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </div>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="alwaysIssueRefresh"
+                  render={({ field }) => (
+                    <div className="flex items-center justify-between gap-4 py-3 pb-0">
+                      <div>
+                        <div className="text-sm font-medium">
+                          始终签发 Refresh Token
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          即使客户端未传 offline_access 也尝试签发刷新令牌。
+                        </p>
+                      </div>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </div>
+                  )}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "branding" && !isM2M && (
+          <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
+            <FormField
+              control={form.control}
+              name="brandingEnabled"
+              render={({ field }) => (
+                <div className="flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <h2 className="text-sm font-bold">启用应用级独立品牌</h2>
+                    <p className="text-xs text-muted-foreground">
+                      开启后，访问该应用登录页时将覆盖全局 Logo、名称与品牌色（例如
+                      skytrading）。
+                    </p>
+                  </div>
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                </div>
+              )}
+            />
+
+            <div
+              className={`grid gap-4 sm:grid-cols-2 transition-opacity ${
+                brandingEnabled ? "" : "opacity-50"
+              }`}
+            >
+              <FormField
+                control={form.control}
+                name="brandingSiteName"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5 sm:col-span-2">
+                    <FormLabel className="text-xs font-medium">
+                      站点显示名称
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="例如：Sky Trading"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="brandingLogoUrl"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      浅色模式 Logo URL
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="https://..."
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="brandingDarkLogoUrl"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      深色模式 Logo URL
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="https://..."
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="brandingColorLight"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      浅色品牌色
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="#18181b"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="brandingColorDark"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      深色品牌色
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="#f4f4f5"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
             </div>
           </div>
+        )}
 
-          {!isM2M && (
-            <>
+        {tab === "access" && !isM2M && (
+          <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
+            <FormField
+              control={form.control}
+              name="accessControlEnabled"
+              render={({ field }) => (
+                <div className="flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <h2 className="text-sm font-bold">启用应用级访问控制</h2>
+                    <p className="text-xs text-muted-foreground">
+                      默认遵循 fail-closed
+                      原则：开启后若规则列表为空，将拒绝所有用户登录该应用。
+                    </p>
+                  </div>
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                </div>
+              )}
+            />
+
+            {accessControlEnabled && rules.length === 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-600 dark:text-amber-300 flex items-center gap-2">
+                <ShieldWarningBoldDuotone size={16} className="shrink-0" />
+                <span>
+                  当前未添加任何允许规则，所有用户暂时都无法登录此应用。
+                </span>
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-[160px_1fr_auto] items-end pt-2 border-t border-border/40">
               <div className="space-y-1.5">
-                <Label htmlFor="det-redirects" className="text-xs font-medium">
-                  Redirect URIs（每行一个，精确匹配）
-                </Label>
-                <Textarea
-                  id="det-redirects"
-                  rows={3}
-                  value={redirectsText}
-                  onChange={(e) => setRedirectsText(e.target.value)}
-                  className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                />
+                <Label className="text-xs font-medium">规则类型</Label>
+                <Select
+                  value={ruleType}
+                  onValueChange={(v) => {
+                    setRuleType(v as "user" | "user_role");
+                    setRuleTargetId("");
+                  }}
+                >
+                  <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="user_role">用户角色</SelectItem>
+                    <SelectItem value="user">指定用户</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="det-logout" className="text-xs font-medium">
-                  Post Sign-out Redirect URIs（每行一个）
-                </Label>
-                <Textarea
-                  id="det-logout"
-                  rows={2}
-                  value={postLogoutText}
-                  onChange={(e) => setPostLogoutText(e.target.value)}
-                  className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                />
+                <Label className="text-xs font-medium">目标对象</Label>
+                <Select value={ruleTargetId} onValueChange={setRuleTargetId}>
+                  <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
+                    <SelectValue
+                      placeholder={
+                        ruleType === "user_role" ? "选择角色" : "选择用户"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ruleType === "user_role"
+                      ? userRoles.map((r) => (
+                          <SelectItem key={r.id} value={r.id}>
+                            {r.name}
+                          </SelectItem>
+                        ))
+                      : (usersData?.items ?? []).map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {u.name || u.username || u.email || u.id}
+                          </SelectItem>
+                        ))}
+                  </SelectContent>
+                </Select>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="det-cors" className="text-xs font-medium">
-                  CORS Allowed Origins（每行一个，SPA 跨域调用必填）
-                </Label>
-                <Textarea
-                  id="det-cors"
-                  rows={2}
-                  value={corsText}
-                  onChange={(e) => setCorsText(e.target.value)}
-                  className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="det-bcl" className="text-xs font-medium">
-                  Backchannel Logout URI（可选）
-                </Label>
-                <Input
-                  id="det-bcl"
-                  value={backchannelURI}
-                  onChange={(e) => setBackchannelURI(e.target.value)}
-                  placeholder="https://app.example.com/logout/backchannel"
-                  className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-                />
-              </div>
-            </>
-          )}
-
-          <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-border/40">
-            <div className="space-y-1.5">
-              <Label htmlFor="det-id-ttl" className="text-xs font-medium">
-                ID Token 有效期（秒）
-              </Label>
-              <Input
-                id="det-id-ttl"
-                type="number"
-                min={60}
-                value={idTokenTTL}
-                onChange={(e) => setIdTokenTTL(Number(e.target.value) || 3600)}
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
-              />
+              <LoadingButton
+                size="sm"
+                loading={addRuleMutation.isPending}
+                disabled={!ruleTargetId}
+                onClick={() => addRuleMutation.mutate()}
+                className="h-9 px-4 rounded-xl text-xs font-semibold gap-1.5"
+              >
+                <AddCircleLinear size={15} />
+                <span>添加规则</span>
+              </LoadingButton>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="det-rt-ttl" className="text-xs font-medium">
-                Refresh Token 有效期（秒）
-              </Label>
-              <Input
-                id="det-rt-ttl"
-                type="number"
-                min={60}
-                value={refreshTTL}
-                onChange={(e) =>
-                  setRefreshTTL(Number(e.target.value) || 1209600)
-                }
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
-              />
-            </div>
-          </div>
 
-          {!isM2M && (
             <div className="divide-y divide-border/40">
-              <div className="flex items-center justify-between gap-4 py-3">
-                <div>
-                  <div className="text-sm font-medium">Refresh Token 轮换</div>
-                  <p className="text-xs text-muted-foreground">
-                    机密客户端在超过 70% 生命周期时自动签发新 Refresh Token。
-                  </p>
+              {rules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <StatusBadge
+                      tone={rule.ruleType === "user_role" ? "blue" : "neutral"}
+                    >
+                      {rule.ruleType === "user_role" ? "角色" : "用户"}
+                    </StatusBadge>
+                    <span className="text-xs font-medium truncate">
+                      {resolveRuleLabel(rule)}
+                    </span>
+                  </div>
+                  <ActionIconButton
+                    label="移除"
+                    onClick={() => deleteRuleMutation.mutate(rule.id)}
+                  >
+                    <TrashBin2BoldDuotone size={16} className="text-rose-500!" />
+                  </ActionIconButton>
                 </div>
-                <Switch
-                  checked={rotateRefresh}
-                  onCheckedChange={setRotateRefresh}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-4 py-3 pb-0">
-                <div>
-                  <div className="text-sm font-medium">始终签发 Refresh Token</div>
-                  <p className="text-xs text-muted-foreground">
-                    即使客户端未传 offline_access 也尝试签发刷新令牌。
-                  </p>
-                </div>
-                <Switch
-                  checked={alwaysIssueRefresh}
-                  onCheckedChange={setAlwaysIssueRefresh}
-                />
-              </div>
+              ))}
+              {rules.length === 0 && (
+                <p className="py-6 text-center text-xs text-muted-foreground">
+                  暂无允许规则。
+                </p>
+              )}
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </Form>
 
       {tab === "secrets" && isConfidential && (
         <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="flex-1 space-y-1.5">
-              <Label htmlFor="sec-name" className="text-xs font-medium">
-                新增应用密钥（支持多密钥平滑轮换）
-              </Label>
-              <Input
-                id="sec-name"
-                value={newSecretName}
-                onChange={(e) => setNewSecretName(e.target.value)}
-                placeholder="例如：Production 2027"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-              />
-            </div>
-            <LoadingButton
-              size="sm"
-              loading={createSecretMutation.isPending}
-              onClick={() => createSecretMutation.mutate()}
-              className="h-9 px-4 rounded-xl text-xs font-semibold gap-1.5"
+          <Form {...secretForm}>
+            <form
+              noValidate
+              onSubmit={secretForm.handleSubmit((values) =>
+                createSecretMutation.mutate(values),
+              )}
+              className="flex flex-col sm:flex-row sm:items-start gap-3"
             >
-              <AddCircleLinear size={15} />
-              <span>生成新密钥</span>
-            </LoadingButton>
-          </div>
+              <FormField
+                control={secretForm.control}
+                name="name"
+                render={({ field, fieldState }) => (
+                  <FormItem className="flex-1 space-y-1.5">
+                    <FormLabel
+                      htmlFor="sec-name"
+                      className="text-xs font-medium"
+                    >
+                      新增应用密钥（支持多密钥平滑轮换）
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        id="sec-name"
+                        placeholder="例如：Production 2027"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <LoadingButton
+                type="submit"
+                size="sm"
+                loading={createSecretMutation.isPending}
+                className="h-9 px-4 rounded-xl text-xs font-semibold gap-1.5 sm:mt-6"
+              >
+                <AddCircleLinear size={15} />
+                <span>生成新密钥</span>
+              </LoadingButton>
+            </form>
+          </Form>
 
           <div className="divide-y divide-border/40">
             {secrets.map((sec) => {
@@ -550,198 +1099,6 @@ export function ApplicationDetailPage() {
             {secrets.length === 0 && (
               <p className="py-8 text-center text-xs text-muted-foreground">
                 暂无密钥，点击上方「生成新密钥」。
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {tab === "branding" && !isM2M && (
-        <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
-          <div className="flex items-center justify-between gap-4">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-bold">启用应用级独立品牌</h2>
-              <p className="text-xs text-muted-foreground">
-                开启后，访问该应用登录页时将覆盖全局 Logo、名称与品牌色（例如 skytrading）。
-              </p>
-            </div>
-            <Switch
-              checked={brandingEnabled}
-              onCheckedChange={setBrandingEnabled}
-            />
-          </div>
-
-          <div
-            className={`grid gap-4 sm:grid-cols-2 transition-opacity ${
-              brandingEnabled ? "" : "opacity-50"
-            }`}
-          >
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs font-medium">站点显示名称</Label>
-              <Input
-                value={branding.siteName}
-                onChange={(e) =>
-                  setBranding({ ...branding, siteName: e.target.value })
-                }
-                placeholder="例如：Sky Trading"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">浅色模式 Logo URL</Label>
-              <Input
-                value={branding.logoUrl}
-                onChange={(e) =>
-                  setBranding({ ...branding, logoUrl: e.target.value })
-                }
-                placeholder="https://..."
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">深色模式 Logo URL</Label>
-              <Input
-                value={branding.darkLogoUrl}
-                onChange={(e) =>
-                  setBranding({ ...branding, darkLogoUrl: e.target.value })
-                }
-                placeholder="https://..."
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">浅色品牌色</Label>
-              <Input
-                value={branding.brandColorLight}
-                onChange={(e) =>
-                  setBranding({ ...branding, brandColorLight: e.target.value })
-                }
-                placeholder="#18181b"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">深色品牌色</Label>
-              <Input
-                value={branding.brandColorDark}
-                onChange={(e) =>
-                  setBranding({ ...branding, brandColorDark: e.target.value })
-                }
-                placeholder="#f4f4f5"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tab === "access" && !isM2M && (
-        <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
-          <div className="flex items-center justify-between gap-4">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-bold">启用应用级访问控制</h2>
-              <p className="text-xs text-muted-foreground">
-                默认遵循 fail-closed 原则：开启后若规则列表为空，将拒绝所有用户登录该应用。
-              </p>
-            </div>
-            <Switch
-              checked={accessControlEnabled}
-              onCheckedChange={setAccessControlEnabled}
-            />
-          </div>
-
-          {accessControlEnabled && rules.length === 0 && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-600 dark:text-amber-300 flex items-center gap-2">
-              <ShieldWarningBoldDuotone size={16} className="shrink-0" />
-              <span>当前未添加任何允许规则，所有用户暂时都无法登录此应用。</span>
-            </div>
-          )}
-
-          <div className="grid gap-3 sm:grid-cols-[160px_1fr_auto] items-end pt-2 border-t border-border/40">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">规则类型</Label>
-              <Select
-                value={ruleType}
-                onValueChange={(v) => {
-                  setRuleType(v as "user" | "user_role");
-                  setRuleTargetId("");
-                }}
-              >
-                <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="user_role">用户角色</SelectItem>
-                  <SelectItem value="user">指定用户</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">目标对象</Label>
-              <Select value={ruleTargetId} onValueChange={setRuleTargetId}>
-                <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
-                  <SelectValue
-                    placeholder={
-                      ruleType === "user_role" ? "选择角色" : "选择用户"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {ruleType === "user_role"
-                    ? userRoles.map((r) => (
-                        <SelectItem key={r.id} value={r.id}>
-                          {r.name}
-                        </SelectItem>
-                      ))
-                    : (usersData?.items ?? []).map((u) => (
-                        <SelectItem key={u.id} value={u.id}>
-                          {u.name || u.username || u.email || u.id}
-                        </SelectItem>
-                      ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <LoadingButton
-              size="sm"
-              loading={addRuleMutation.isPending}
-              disabled={!ruleTargetId}
-              onClick={() => addRuleMutation.mutate()}
-              className="h-9 px-4 rounded-xl text-xs font-semibold gap-1.5"
-            >
-              <AddCircleLinear size={15} />
-              <span>添加规则</span>
-            </LoadingButton>
-          </div>
-
-          <div className="divide-y divide-border/40">
-            {rules.map((rule) => (
-              <div
-                key={rule.id}
-                className="py-3 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <StatusBadge
-                    tone={rule.ruleType === "user_role" ? "blue" : "neutral"}
-                  >
-                    {rule.ruleType === "user_role" ? "角色" : "用户"}
-                  </StatusBadge>
-                  <span className="text-xs font-medium truncate">
-                    {resolveRuleLabel(rule)}
-                  </span>
-                </div>
-                <ActionIconButton
-                  label="移除"
-                  onClick={() => deleteRuleMutation.mutate(rule.id)}
-                >
-                  <TrashBin2BoldDuotone size={16} className="text-rose-500!" />
-                </ActionIconButton>
-              </div>
-            ))}
-            {rules.length === 0 && (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                暂无允许规则。
               </p>
             )}
           </div>

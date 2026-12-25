@@ -1,15 +1,24 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import {
   BaseDialog,
   Button,
   ConfirmDialog,
   Dialog,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   InlineLoading,
   Input,
-  Label,
   LoadingButton,
   PageHeader,
+  RequiredFormLabel,
   SimpleTable,
   Switch,
   getErrorMessage,
@@ -21,6 +30,11 @@ import { SegmentedTabs } from "@/components/segmented-tabs";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/format";
 import {
+  intStringSchema,
+  optionalEmailSchema,
+  usernameSchema,
+} from "@/lib/validation";
+import {
   settingsApi,
   type AdminView,
   type SigningKeyMetadata,
@@ -28,19 +42,87 @@ import {
 
 type SettingsTab = "oidc" | "keys" | "admins";
 
+const oidcSettingsSchema = z.object({
+  sessionTtlDays: intStringSchema(1, 365, "会话有效期"),
+});
+
+type OIDCSettingsFormValues = z.infer<typeof oidcSettingsSchema>;
+
+const createAdminSchema = z
+  .object({
+    username: usernameSchema,
+    email: optionalEmailSchema,
+    password: z
+      .string()
+      .min(6, "密码长度至少 6 位")
+      .max(128, "密码长度不能超过 128 位"),
+    confirmPassword: z.string().min(1, "请再次输入密码"),
+  })
+  .superRefine((values, ctx) => {
+    if (values.confirmPassword !== values.password) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirmPassword"],
+        message: "两次输入的密码不一致",
+      });
+    }
+  });
+
+type CreateAdminFormValues = z.infer<typeof createAdminSchema>;
+
+const EMPTY_CREATE_ADMIN: CreateAdminFormValues = {
+  username: "",
+  email: "",
+  password: "",
+  confirmPassword: "",
+};
+
+const changePasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(6, "密码长度至少 6 位")
+      .max(128, "密码长度不能超过 128 位"),
+    confirmPassword: z.string().min(1, "请再次输入新密码"),
+  })
+  .superRefine((values, ctx) => {
+    if (values.confirmPassword !== values.password) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirmPassword"],
+        message: "两次输入的密码不一致",
+      });
+    }
+  });
+
+type ChangePasswordFormValues = z.infer<typeof changePasswordSchema>;
+
 export function SettingsPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<SettingsTab>("oidc");
-  const [ttlDays, setTtlDays] = useState(14);
   const [rotateSigningOpen, setRotateSigningOpen] = useState(false);
   const [rotateCookieOpen, setRotateCookieOpen] = useState(false);
 
   const [createAdminOpen, setCreateAdminOpen] = useState(false);
-  const [admUsername, setAdmUsername] = useState("");
-  const [admEmail, setAdmEmail] = useState("");
-  const [admPassword, setAdmPassword] = useState("");
   const [pwTarget, setPwTarget] = useState<AdminView | null>(null);
-  const [pwValue, setPwValue] = useState("");
+
+  const oidcForm = useForm<OIDCSettingsFormValues>({
+    resolver: zodResolver(oidcSettingsSchema),
+    mode: "onTouched",
+    defaultValues: { sessionTtlDays: "14" },
+  });
+
+  const adminForm = useForm<CreateAdminFormValues>({
+    resolver: zodResolver(createAdminSchema),
+    mode: "onTouched",
+    defaultValues: EMPTY_CREATE_ADMIN,
+  });
+
+  const pwForm = useForm<ChangePasswordFormValues>({
+    resolver: zodResolver(changePasswordSchema),
+    mode: "onTouched",
+    defaultValues: { password: "", confirmPassword: "" },
+  });
 
   const { data: oidcCfg, isLoading: oidcLoading } = useQuery({
     queryKey: ["settings", "oidc"],
@@ -60,11 +142,16 @@ export function SettingsPage() {
   });
 
   useEffect(() => {
-    if (oidcCfg) setTtlDays(oidcCfg.sessionTtlDays);
-  }, [oidcCfg]);
+    if (oidcCfg) {
+      oidcForm.reset({ sessionTtlDays: String(oidcCfg.sessionTtlDays) });
+    }
+  }, [oidcCfg, oidcForm]);
 
   const saveOIDCMutation = useMutation({
-    mutationFn: () => settingsApi.saveOIDC({ sessionTtlDays: ttlDays }),
+    mutationFn: (values: OIDCSettingsFormValues) =>
+      settingsApi.saveOIDC({
+        sessionTtlDays: Number(values.sessionTtlDays.trim()),
+      }),
     onSuccess: async () => {
       toast.success("OIDC 会话配置已保存");
       await qc.invalidateQueries({ queryKey: ["settings", "oidc"] });
@@ -92,19 +179,17 @@ export function SettingsPage() {
   });
 
   const createAdminMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: CreateAdminFormValues) =>
       settingsApi.createAdmin({
-        username: admUsername.trim(),
-        email: admEmail.trim() || undefined,
-        password: admPassword,
+        username: values.username.trim(),
+        email: values.email.trim() || undefined,
+        password: values.password,
         role: "admin",
       }),
     onSuccess: async () => {
       toast.success("管理员已创建");
       setCreateAdminOpen(false);
-      setAdmUsername("");
-      setAdmEmail("");
-      setAdmPassword("");
+      adminForm.reset(EMPTY_CREATE_ADMIN);
       await qc.invalidateQueries({ queryKey: ["settings", "admins"] });
     },
     onError: (err) => toast.error(getErrorMessage(err)),
@@ -121,11 +206,12 @@ export function SettingsPage() {
   });
 
   const changeAdminPwMutation = useMutation({
-    mutationFn: () => settingsApi.changeAdminPassword(pwTarget!.id, pwValue),
+    mutationFn: (values: ChangePasswordFormValues) =>
+      settingsApi.changeAdminPassword(pwTarget!.id, values.password),
     onSuccess: () => {
       toast.success("管理员密码已更新");
       setPwTarget(null);
-      setPwValue("");
+      pwForm.reset({ password: "", confirmPassword: "" });
     },
     onError: (err) => toast.error(getErrorMessage(err)),
   });
@@ -205,18 +291,16 @@ export function SettingsPage() {
           variant="secondary"
           size="sm"
           className="h-8 rounded-xl text-xs"
-          onClick={() => setPwTarget(row)}
+          onClick={() => {
+            pwForm.reset({ password: "", confirmPassword: "" });
+            setPwTarget(row);
+          }}
         >
           修改密码
         </Button>
       ),
     },
   ];
-
-  const handleCreateAdmin = (e: FormEvent) => {
-    e.preventDefault();
-    createAdminMutation.mutate();
-  };
 
   return (
     <div className="space-y-5 pb-8">
@@ -241,33 +325,54 @@ export function SettingsPage() {
             <InlineLoading text="正在加载 OIDC 设置..." />
           </div>
         ) : (
-          <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-4 max-w-xl">
-            <div className="space-y-1.5">
-              <Label htmlFor="session-ttl" className="text-xs font-medium">
-                全局 SSO 会话最长有效期（天）
-              </Label>
-              <Input
-                id="session-ttl"
-                type="number"
-                min={1}
-                max={365}
-                value={ttlDays}
-                onChange={(e) => setTtlDays(Number(e.target.value) || 14)}
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
-              />
-              <p className="text-xs text-muted-foreground">
-                默认 14 天，对齐 Logto 默认行为。修改后对新建立的 SSO 会话生效。
-              </p>
-            </div>
-            <LoadingButton
-              size="sm"
-              loading={saveOIDCMutation.isPending}
-              onClick={() => saveOIDCMutation.mutate()}
-              className="h-9 px-4 rounded-xl text-xs font-semibold"
+          <Form {...oidcForm}>
+            <form
+              noValidate
+              onSubmit={oidcForm.handleSubmit((values) =>
+                saveOIDCMutation.mutate(values),
+              )}
+              className="rounded-2xl bg-card border border-border/50 p-5 space-y-4 max-w-xl"
             >
-              保存设置
-            </LoadingButton>
-          </div>
+              <FormField
+                control={oidcForm.control}
+                name="sessionTtlDays"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      htmlFor="session-ttl"
+                      required
+                      className="text-xs font-medium"
+                    >
+                      全局 SSO 会话最长有效期（天）
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        id="session-ttl"
+                        type="number"
+                        inputMode="numeric"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs tabular-nums"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                    <p className="text-xs text-muted-foreground">
+                      默认 14 天，对齐 Logto 默认行为。修改后对新建立的 SSO
+                      会话生效。
+                    </p>
+                  </FormItem>
+                )}
+              />
+              <LoadingButton
+                type="submit"
+                size="sm"
+                loading={saveOIDCMutation.isPending}
+                className="h-9 px-4 rounded-xl text-xs font-semibold"
+              >
+                保存设置
+              </LoadingButton>
+            </form>
+          </Form>
         ))}
 
       {tab === "keys" && (
@@ -300,7 +405,9 @@ export function SettingsPage() {
             renderMobileCard={(row) => (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <StatusBadge tone={row.status === "active" ? "emerald" : "amber"}>
+                  <StatusBadge
+                    tone={row.status === "active" ? "emerald" : "amber"}
+                  >
                     {row.status}
                   </StatusBadge>
                   <StatusBadge tone="neutral">{row.alg}</StatusBadge>
@@ -320,7 +427,10 @@ export function SettingsPage() {
             <Button
               size="sm"
               className="rounded-xl gap-1.5"
-              onClick={() => setCreateAdminOpen(true)}
+              onClick={() => {
+                adminForm.reset(EMPTY_CREATE_ADMIN);
+                setCreateAdminOpen(true);
+              }}
             >
               <AddCircleLinear size={16} />
               <span>添加管理员</span>
@@ -351,7 +461,10 @@ export function SettingsPage() {
                     variant="secondary"
                     size="sm"
                     className="h-8 rounded-xl text-xs"
-                    onClick={() => setPwTarget(row)}
+                    onClick={() => {
+                      pwForm.reset({ password: "", confirmPassword: "" });
+                      setPwTarget(row);
+                    }}
                   >
                     改密
                   </Button>
@@ -388,7 +501,13 @@ export function SettingsPage() {
         <span className="hidden" />
       </ConfirmDialog>
 
-      <Dialog open={createAdminOpen} onOpenChange={setCreateAdminOpen}>
+      <Dialog
+        open={createAdminOpen}
+        onOpenChange={(open) => {
+          setCreateAdminOpen(open);
+          if (!open) adminForm.reset(EMPTY_CREATE_ADMIN);
+        }}
+      >
         <BaseDialog
           title="添加控制台管理员"
           description="管理员账号仅用于访问 :3012 管理控制台，与终端用户体系物理隔离。"
@@ -399,7 +518,10 @@ export function SettingsPage() {
                 variant="secondary"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setCreateAdminOpen(false)}
+                onClick={() => {
+                  setCreateAdminOpen(false);
+                  adminForm.reset(EMPTY_CREATE_ADMIN);
+                }}
               >
                 取消
               </Button>
@@ -415,46 +537,118 @@ export function SettingsPage() {
             </>
           }
         >
-          <form
-            id="create-admin-form"
-            onSubmit={handleCreateAdmin}
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">用户名</Label>
-              <Input
-                value={admUsername}
-                onChange={(e) => setAdmUsername(e.target.value)}
-                required
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+          <Form {...adminForm}>
+            <form
+              id="create-admin-form"
+              noValidate
+              onSubmit={adminForm.handleSubmit((values) =>
+                createAdminMutation.mutate(values),
+              )}
+              className="space-y-4"
+            >
+              <FormField
+                control={adminForm.control}
+                name="username"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      用户名
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">邮箱（可选）</Label>
-              <Input
-                type="email"
-                value={admEmail}
-                onChange={(e) => setAdmEmail(e.target.value)}
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+              <FormField
+                control={adminForm.control}
+                name="email"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      邮箱（可选）
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="email"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">密码</Label>
-              <Input
-                type="password"
-                value={admPassword}
-                onChange={(e) => setAdmPassword(e.target.value)}
-                required
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+              <FormField
+                control={adminForm.control}
+                name="password"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      密码
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-          </form>
+              <FormField
+                control={adminForm.control}
+                name="confirmPassword"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      确认密码
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </form>
+          </Form>
         </BaseDialog>
       </Dialog>
 
       <Dialog
         open={Boolean(pwTarget)}
-        onOpenChange={(open) => !open && setPwTarget(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPwTarget(null);
+            pwForm.reset({ password: "", confirmPassword: "" });
+          }
+        }}
       >
         {pwTarget && (
           <BaseDialog
@@ -463,18 +657,22 @@ export function SettingsPage() {
             footer={
               <>
                 <Button
+                  type="button"
                   variant="secondary"
                   size="sm"
                   className="rounded-xl"
-                  onClick={() => setPwTarget(null)}
+                  onClick={() => {
+                    setPwTarget(null);
+                    pwForm.reset({ password: "", confirmPassword: "" });
+                  }}
                 >
                   取消
                 </Button>
                 <LoadingButton
+                  type="submit"
+                  form="change-admin-pw-form"
                   size="sm"
                   loading={changeAdminPwMutation.isPending}
-                  disabled={!pwValue}
-                  onClick={() => changeAdminPwMutation.mutate()}
                   className="rounded-xl px-4"
                 >
                   保存密码
@@ -482,15 +680,65 @@ export function SettingsPage() {
               </>
             }
           >
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">新密码</Label>
-              <Input
-                type="password"
-                value={pwValue}
-                onChange={(e) => setPwValue(e.target.value)}
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-              />
-            </div>
+            <Form {...pwForm}>
+              <form
+                id="change-admin-pw-form"
+                noValidate
+                onSubmit={pwForm.handleSubmit((values) =>
+                  changeAdminPwMutation.mutate(values),
+                )}
+                className="space-y-4"
+              >
+                <FormField
+                  control={pwForm.control}
+                  name="password"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <RequiredFormLabel
+                        required
+                        className="text-xs font-medium"
+                      >
+                        新密码
+                      </RequiredFormLabel>
+                      <FormControl>
+                        <Input
+                          type="password"
+                          autoComplete="new-password"
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={pwForm.control}
+                  name="confirmPassword"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <RequiredFormLabel
+                        required
+                        className="text-xs font-medium"
+                      >
+                        确认新密码
+                      </RequiredFormLabel>
+                      <FormControl>
+                        <Input
+                          type="password"
+                          autoComplete="new-password"
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </form>
+            </Form>
           </BaseDialog>
         )}
       </Dialog>

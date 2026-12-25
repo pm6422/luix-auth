@@ -1,14 +1,22 @@
 import { useState, type FormEvent } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
+import { z } from "zod";
 import {
   ActionIconButton,
   BaseDialog,
   Button,
   ConfirmDialog,
   Dialog,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   Input,
-  Label,
   LoadingButton,
   PageHeader,
   SimpleTable,
@@ -25,7 +33,49 @@ import {
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/format";
+import {
+  optionalEmailSchema,
+  optionalTrimmedMax,
+  optionalUsernameSchema,
+} from "@/lib/validation";
 import { usersApi, type UserView } from "../api";
+
+const createUserSchema = z
+  .object({
+    name: optionalTrimmedMax(100, "显示名称"),
+    username: optionalUsernameSchema,
+    email: optionalEmailSchema,
+    emailVerified: z.boolean(),
+    password: z
+      .string()
+      .refine(
+        (v) => v.length === 0 || (v.length >= 6 && v.length <= 128),
+        "密码长度需为 6–128 位字符",
+      ),
+  })
+  .superRefine((values, ctx) => {
+    if (
+      !values.name.trim() &&
+      !values.username.trim() &&
+      !values.email.trim()
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: "显示名称、用户名和邮箱至少填写一项",
+      });
+    }
+  });
+
+type CreateUserFormValues = z.infer<typeof createUserSchema>;
+
+const EMPTY_CREATE_USER: CreateUserFormValues = {
+  name: "",
+  username: "",
+  email: "",
+  emailVerified: true,
+  password: "",
+};
 
 export function UsersPage() {
   const navigate = useNavigate();
@@ -37,12 +87,13 @@ export function UsersPage() {
   const limit = 20;
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [emailVerified, setEmailVerified] = useState(true);
-  const [password, setPassword] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<UserView | null>(null);
+
+  const form = useForm<CreateUserFormValues>({
+    resolver: zodResolver(createUserSchema),
+    mode: "onTouched",
+    defaultValues: EMPTY_CREATE_USER,
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ["users", query, limit, offset],
@@ -53,22 +104,18 @@ export function UsersPage() {
   const total = data?.total ?? 0;
 
   const createMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: CreateUserFormValues) =>
       usersApi.create({
-        name: name.trim() || undefined,
-        username: username.trim() || undefined,
-        email: email.trim() || undefined,
-        emailVerified: Boolean(email.trim()) && emailVerified,
-        password: password || undefined,
+        name: values.name.trim() || undefined,
+        username: values.username.trim() || undefined,
+        email: values.email.trim() || undefined,
+        emailVerified: Boolean(values.email.trim()) && values.emailVerified,
+        password: values.password || undefined,
       }),
     onSuccess: async (u) => {
       toast.success("用户已创建");
       setCreateOpen(false);
-      setName("");
-      setUsername("");
-      setEmail("");
-      setPassword("");
-      setEmailVerified(true);
+      form.reset(EMPTY_CREATE_USER);
       await qc.invalidateQueries({ queryKey: ["users"] });
       navigate(`/users/${u.id}`);
     },
@@ -169,11 +216,6 @@ export function UsersPage() {
     setQuery(searchInput.trim());
   };
 
-  const handleCreate = (e: FormEvent) => {
-    e.preventDefault();
-    createMutation.mutate();
-  };
-
   return (
     <div className="space-y-5 pb-8">
       <PageHeader
@@ -182,7 +224,10 @@ export function UsersPage() {
         actions={
           <Button
             size="sm"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              form.reset(EMPTY_CREATE_USER);
+              setCreateOpen(true);
+            }}
             className="gap-1.5 rounded-xl"
           >
             <AddCircleLinear size={16} />
@@ -191,14 +236,23 @@ export function UsersPage() {
         }
       />
 
-      <form onSubmit={handleSearch} className="flex items-center gap-2 max-w-md">
+      <form
+        noValidate
+        onSubmit={handleSearch}
+        className="flex items-center gap-2 max-w-md"
+      >
         <Input
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder="按姓名、邮箱、用户名或 ID 搜索"
           className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
         />
-        <Button type="submit" variant="secondary" size="sm" className="rounded-xl h-9 px-4">
+        <Button
+          type="submit"
+          variant="secondary"
+          size="sm"
+          className="rounded-xl h-9 px-4"
+        >
           搜索
         </Button>
       </form>
@@ -280,7 +334,13 @@ export function UsersPage() {
       )}
 
       {/* Create user */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open) form.reset(EMPTY_CREATE_USER);
+        }}
+      >
         <BaseDialog
           title="添加用户"
           description="预建账号时勾选「标记邮箱已验证」，可让用户首次 Google 登录时自动关联。"
@@ -291,7 +351,10 @@ export function UsersPage() {
                 variant="secondary"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setCreateOpen(false)}
+                onClick={() => {
+                  setCreateOpen(false);
+                  form.reset(EMPTY_CREATE_USER);
+                }}
               >
                 取消
               </Button>
@@ -307,66 +370,119 @@ export function UsersPage() {
             </>
           }
         >
-          <form
-            id="create-user-form"
-            onSubmit={handleCreate}
-            className="space-y-4"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">显示名称</Label>
-                <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="例如：Alice"
-                  className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+          <Form {...form}>
+            <form
+              id="create-user-form"
+              noValidate
+              onSubmit={form.handleSubmit((values) =>
+                createMutation.mutate(values),
+              )}
+              className="space-y-4"
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="name"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel className="text-xs font-medium">
+                        显示名称
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="例如：Alice"
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="username"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel className="text-xs font-medium">
+                        用户名（可选）
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="alice"
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium">用户名（可选）</Label>
-                <Input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="alice"
-                  className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">邮箱（可选）</Label>
-              <Input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="alice@example.com"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      邮箱（可选）
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="email"
+                        placeholder="alice@example.com"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <div className="text-sm font-medium">标记邮箱已验证</div>
-                <p className="text-xs text-muted-foreground">
-                  仅当确认邮箱归属真实可信时开启。
-                </p>
-              </div>
-              <Switch
-                checked={emailVerified}
-                onCheckedChange={setEmailVerified}
+              <FormField
+                control={form.control}
+                name="emailVerified"
+                render={({ field }) => (
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-medium">标记邮箱已验证</div>
+                      <p className="text-xs text-muted-foreground">
+                        仅当确认邮箱归属真实可信时开启。
+                      </p>
+                    </div>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </div>
+                )}
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">
-                初始密码（可选，留空仅允许社交登录）
-              </Label>
-              <Input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="留空或输入强密码"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      初始密码（可选，留空仅允许社交登录）
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        placeholder="留空或输入至少 6 位密码"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-          </form>
+            </form>
+          </Form>
         </BaseDialog>
       </Dialog>
 

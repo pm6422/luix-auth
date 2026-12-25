@@ -1,13 +1,22 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
+import { z } from "zod";
 import {
   AuthErrorBanner,
   Button,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   InlineLoading,
   Input,
-  Label,
   LoadingButton,
+  RequiredFormLabel,
   getErrorMessage,
   useTheme,
 } from "@luixtech/ui";
@@ -15,7 +24,30 @@ import { Login3BoldDuotone, ShieldKeyholeBoldDuotone } from "solar-icon-set";
 import { PassportLogo } from "@/components/passport-logo";
 import { SegmentedTabs } from "@/components/segmented-tabs";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  optionalTrimmedMax,
+  requiredTrimmed,
+  usernameSchema,
+} from "@/lib/validation";
 import { experienceApi, type SocialConnectorPublic } from "../api";
+
+const signInSchema = z.object({
+  identifier: requiredTrimmed("请输入用户名或邮箱"),
+  password: z.string().min(1, "请输入密码"),
+});
+
+type SignInFormValues = z.infer<typeof signInSchema>;
+
+const registerSchema = z.object({
+  username: usernameSchema,
+  name: optionalTrimmedMax(100, "显示名称"),
+  password: z
+    .string()
+    .min(8, "密码长度至少 8 位")
+    .max(128, "密码长度不能超过 128 位"),
+});
+
+type RegisterFormValues = z.infer<typeof registerSchema>;
 
 const ERROR_MESSAGES: Record<string, string> = {
   email_link_rejected:
@@ -71,13 +103,20 @@ export function SignInPage() {
   const { theme } = useTheme();
 
   const [mode, setMode] = useState<"sign-in" | "register">("sign-in");
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [regUsername, setRegUsername] = useState("");
-  const [regName, setRegName] = useState("");
-  const [regPassword, setRegPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const signInForm = useForm<SignInFormValues>({
+    resolver: zodResolver(signInSchema),
+    mode: "onTouched",
+    defaultValues: { identifier: "", password: "" },
+  });
+
+  const registerForm = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    mode: "onTouched",
+    defaultValues: { username: "", name: "", password: "" },
+  });
 
   const { data: config, isLoading } = useQuery({
     queryKey: ["experience", "config", authRequestId],
@@ -99,8 +138,7 @@ export function SignInPage() {
   const socialConnectors: SocialConnectorPublic[] =
     config?.socialConnectors ?? [];
 
-  const handleSignIn = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSignIn = async (values: SignInFormValues) => {
     setFormError(null);
     if (!authRequestId) {
       setFormError("缺少授权请求上下文，请从业务应用重新发起登录。");
@@ -110,8 +148,8 @@ export function SignInPage() {
     try {
       const res = await experienceApi.signInPassword({
         authRequestId,
-        identifier: identifier.trim(),
-        password,
+        identifier: values.identifier.trim(),
+        password: values.password,
       });
       window.location.assign(res.redirectTo);
     } catch (err) {
@@ -121,8 +159,7 @@ export function SignInPage() {
     }
   };
 
-  const handleRegister = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleRegister = async (values: RegisterFormValues) => {
     setFormError(null);
     if (!authRequestId) {
       setFormError("缺少授权请求上下文，请从业务应用重新发起登录。");
@@ -132,9 +169,9 @@ export function SignInPage() {
     try {
       const res = await experienceApi.registerUsername({
         authRequestId,
-        username: regUsername.trim(),
-        name: regName.trim(),
-        password: regPassword,
+        username: values.username.trim(),
+        name: values.name.trim(),
+        password: values.password,
       });
       window.location.assign(res.redirectTo);
     } catch (err) {
@@ -261,106 +298,180 @@ export function SignInPage() {
                   onChange={(next) => {
                     setMode(next);
                     setFormError(null);
+                    signInForm.clearErrors();
+                    registerForm.clearErrors();
                   }}
                 />
               )}
 
               {/* Password sign-in */}
               {config?.passwordSignIn !== false && mode === "sign-in" && (
-                <form onSubmit={(e) => void handleSignIn(e)} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="identifier" className="text-xs font-medium">
-                      用户名或邮箱
-                    </Label>
-                    <Input
-                      id="identifier"
-                      autoComplete="username"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="请输入用户名或邮箱"
-                      required
-                      className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="password" className="text-xs font-medium">
-                      密码
-                    </Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="请输入密码"
-                      required
-                      className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
-                    />
-                  </div>
-                  <LoadingButton
-                    type="submit"
-                    loading={submitting}
-                    disabled={!authRequestId}
-                    className="w-full h-11 rounded-xl text-sm font-semibold"
+                <Form {...signInForm}>
+                  <form
+                    noValidate
+                    onSubmit={signInForm.handleSubmit(handleSignIn)}
+                    className="space-y-4"
                   >
-                    登录
-                  </LoadingButton>
-                </form>
+                    <FormField
+                      control={signInForm.control}
+                      name="identifier"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <RequiredFormLabel
+                            htmlFor="identifier"
+                            required
+                            className="text-xs font-medium"
+                          >
+                            用户名或邮箱
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              id="identifier"
+                              autoComplete="username"
+                              placeholder="请输入用户名或邮箱"
+                              aria-invalid={fieldState.invalid}
+                              className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={signInForm.control}
+                      name="password"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <RequiredFormLabel
+                            htmlFor="password"
+                            required
+                            className="text-xs font-medium"
+                          >
+                            密码
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              id="password"
+                              type="password"
+                              autoComplete="current-password"
+                              placeholder="请输入密码"
+                              aria-invalid={fieldState.invalid}
+                              className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <LoadingButton
+                      type="submit"
+                      loading={submitting}
+                      disabled={!authRequestId}
+                      className="w-full h-11 rounded-xl text-sm font-semibold"
+                    >
+                      登录
+                    </LoadingButton>
+                  </form>
+                </Form>
               )}
 
               {/* Username self-registration (unverified email sign-up disabled in Phase 1) */}
               {canUsernameRegister && mode === "register" && (
-                <form onSubmit={(e) => void handleRegister(e)} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="reg-username" className="text-xs font-medium">
-                      用户名
-                    </Label>
-                    <Input
-                      id="reg-username"
-                      autoComplete="username"
-                      value={regUsername}
-                      onChange={(e) => setRegUsername(e.target.value)}
-                      placeholder="用于登录的唯一用户名"
-                      required
-                      className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="reg-name" className="text-xs font-medium">
-                      显示名称（可选）
-                    </Label>
-                    <Input
-                      id="reg-name"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      placeholder="例如：张三"
-                      className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="reg-password" className="text-xs font-medium">
-                      密码
-                    </Label>
-                    <Input
-                      id="reg-password"
-                      type="password"
-                      autoComplete="new-password"
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="请设置强密码"
-                      required
-                      className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
-                    />
-                  </div>
-                  <LoadingButton
-                    type="submit"
-                    loading={submitting}
-                    disabled={!authRequestId}
-                    className="w-full h-11 rounded-xl text-sm font-semibold"
+                <Form {...registerForm}>
+                  <form
+                    noValidate
+                    onSubmit={registerForm.handleSubmit(handleRegister)}
+                    className="space-y-4"
                   >
-                    创建账号并登录
-                  </LoadingButton>
-                </form>
+                    <FormField
+                      control={registerForm.control}
+                      name="username"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <RequiredFormLabel
+                            htmlFor="reg-username"
+                            required
+                            className="text-xs font-medium"
+                          >
+                            用户名
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              id="reg-username"
+                              autoComplete="username"
+                              placeholder="用于登录的唯一用户名"
+                              aria-invalid={fieldState.invalid}
+                              className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={registerForm.control}
+                      name="name"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <FormLabel
+                            htmlFor="reg-name"
+                            className="text-xs font-medium"
+                          >
+                            显示名称（可选）
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              id="reg-name"
+                              placeholder="例如：张三"
+                              aria-invalid={fieldState.invalid}
+                              className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={registerForm.control}
+                      name="password"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <RequiredFormLabel
+                            htmlFor="reg-password"
+                            required
+                            className="text-xs font-medium"
+                          >
+                            密码
+                          </RequiredFormLabel>
+                          <FormControl>
+                            <Input
+                              id="reg-password"
+                              type="password"
+                              autoComplete="new-password"
+                              placeholder="至少 8 位字符"
+                              aria-invalid={fieldState.invalid}
+                              className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <LoadingButton
+                      type="submit"
+                      loading={submitting}
+                      disabled={!authRequestId}
+                      className="w-full h-11 rounded-xl text-sm font-semibold"
+                    >
+                      创建账号并登录
+                    </LoadingButton>
+                  </form>
+                </Form>
               )}
 
               {(config?.termsOfUseUrl ||

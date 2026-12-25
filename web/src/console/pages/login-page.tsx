@@ -1,24 +1,51 @@
-import { useState, type FormEvent } from "react";
-import { Input, Label, LoadingButton, getErrorMessage } from "@luixtech/ui";
+import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormMessage,
+  Input,
+  LoadingButton,
+  RequiredFormLabel,
+  getErrorMessage,
+} from "@luixtech/ui";
 import { PassportLogo } from "@/components/passport-logo";
+import { requiredTrimmed } from "@/lib/validation";
 import { adminAuthApi, type AdminView } from "../api";
+
+const loginSchema = z.object({
+  username: requiredTrimmed("请输入管理员用户名"),
+  password: z.string().min(1, "请输入管理员密码"),
+});
+
+type LoginFormValues = z.infer<typeof loginSchema>;
 
 interface LoginPageProps {
   onSuccess: (admin: AdminView) => void;
 }
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const form = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    mode: "onTouched",
+    defaultValues: { username: "", password: "" },
+  });
+
+  const handleSubmit = async (values: LoginFormValues) => {
     setError(null);
     setSubmitting(true);
     try {
-      const admin = await adminAuthApi.login(username.trim(), password);
+      const admin = await adminAuthApi.login(
+        values.username.trim(),
+        values.password,
+      );
       onSuccess(admin);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -54,46 +81,76 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
             </div>
           )}
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-username" className="text-xs font-medium">
-                管理员用户名
-              </Label>
-              <Input
-                id="admin-username"
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
-                required
-                className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-password" className="text-xs font-medium">
-                密码
-              </Label>
-              <Input
-                id="admin-password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入管理员密码"
-                required
-                className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
-              />
-            </div>
-
-            <LoadingButton
-              type="submit"
-              loading={submitting}
-              className="w-full h-11 rounded-xl text-sm font-semibold"
+          <Form {...form}>
+            <form
+              noValidate
+              onSubmit={form.handleSubmit(handleSubmit)}
+              className="space-y-4"
             >
-              登录控制台
-            </LoadingButton>
-          </form>
+              <FormField
+                control={form.control}
+                name="username"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      htmlFor="admin-username"
+                      required
+                      className="text-xs font-medium"
+                    >
+                      管理员用户名
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        id="admin-username"
+                        autoComplete="username"
+                        placeholder="admin"
+                        aria-invalid={fieldState.invalid}
+                        className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      htmlFor="admin-password"
+                      required
+                      className="text-xs font-medium"
+                    >
+                      密码
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        id="admin-password"
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="请输入管理员密码"
+                        aria-invalid={fieldState.invalid}
+                        className="h-10 rounded-xl border-border/60 bg-muted/20 text-sm"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <LoadingButton
+                type="submit"
+                loading={submitting}
+                className="w-full h-11 rounded-xl text-sm font-semibold"
+              >
+                登录控制台
+              </LoadingButton>
+            </form>
+          </Form>
         </div>
       </main>
 

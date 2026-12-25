@@ -1,16 +1,25 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
+import { z } from "zod";
 import {
   ActionIconButton,
   BaseDialog,
   Button,
   ConfirmDialog,
   Dialog,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   Input,
-  Label,
   LoadingButton,
   PageHeader,
+  RequiredFormLabel,
   Select,
   SelectContent,
   SelectItem,
@@ -32,20 +41,57 @@ import { toast } from "sonner";
 import { CopyButton } from "@/components/copy-button";
 import { StatusBadge } from "@/components/status-badge";
 import { appTypeLabel, formatDateTime, splitLines } from "@/lib/format";
+import {
+  optionalTrimmedMax,
+  requiredTrimmed,
+  validateUriLines,
+} from "@/lib/validation";
 import { appsApi, type Application, type ApplicationSecretView } from "../api";
+
+const createAppSchema = z
+  .object({
+    name: requiredTrimmed("请输入应用名称", 100),
+    type: z.enum(["traditional_web", "spa", "native", "m2m"]),
+    description: optionalTrimmedMax(500, "描述"),
+    redirectText: z.string(),
+  })
+  .superRefine((values, ctx) => {
+    if (values.type === "m2m") return;
+    const err = validateUriLines(values.redirectText, values.type === "native");
+    if (err) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["redirectText"],
+        message: err,
+      });
+    }
+  });
+
+type CreateAppFormValues = z.infer<typeof createAppSchema>;
+
+const EMPTY_CREATE_APP: CreateAppFormValues = {
+  name: "",
+  type: "traditional_web",
+  description: "",
+  redirectText: "",
+};
 
 export function ApplicationsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [type, setType] = useState<Application["type"]>("traditional_web");
-  const [redirectText, setRedirectText] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Application | null>(null);
   const [createdSecret, setCreatedSecret] =
     useState<ApplicationSecretView | null>(null);
+
+  const form = useForm<CreateAppFormValues>({
+    resolver: zodResolver(createAppSchema),
+    mode: "onTouched",
+    defaultValues: EMPTY_CREATE_APP,
+  });
+
+  const watchedType = form.watch("type");
 
   const { data: apps = [], isLoading } = useQuery({
     queryKey: ["applications"],
@@ -53,12 +99,13 @@ export function ApplicationsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: CreateAppFormValues) =>
       appsApi.create({
-        name: name.trim(),
-        description: description.trim(),
-        type,
-        redirectUris: type === "m2m" ? [] : splitLines(redirectText),
+        name: values.name.trim(),
+        description: values.description.trim(),
+        type: values.type,
+        redirectUris:
+          values.type === "m2m" ? [] : splitLines(values.redirectText),
         postLogoutRedirectUris: [],
         corsAllowedOrigins: [],
         idTokenTtlSec: 3600,
@@ -72,9 +119,7 @@ export function ApplicationsPage() {
     onSuccess: async (res) => {
       toast.success("应用已创建");
       setCreateOpen(false);
-      setName("");
-      setDescription("");
-      setRedirectText("");
+      form.reset(EMPTY_CREATE_APP);
       await qc.invalidateQueries({ queryKey: ["applications"] });
       if (res.defaultSecret) {
         setCreatedSecret(res.defaultSecret);
@@ -95,10 +140,11 @@ export function ApplicationsPage() {
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
-  const handleCreate = (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    createMutation.mutate();
+  const handleOpenChange = (open: boolean) => {
+    setCreateOpen(open);
+    if (!open) {
+      form.reset(EMPTY_CREATE_APP);
+    }
   };
 
   const columns: SimpleColumn<Application>[] = [
@@ -193,7 +239,10 @@ export function ApplicationsPage() {
         actions={
           <Button
             size="sm"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              form.reset(EMPTY_CREATE_APP);
+              setCreateOpen(true);
+            }}
             className="gap-1.5 rounded-xl"
           >
             <AddCircleLinear size={16} />
@@ -246,7 +295,7 @@ export function ApplicationsPage() {
         )}
       />
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={handleOpenChange}>
         <BaseDialog
           title="创建应用"
           description="选择应用类型后系统会自动生成唯一的 client_id。"
@@ -257,7 +306,7 @@ export function ApplicationsPage() {
                 variant="secondary"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setCreateOpen(false)}
+                onClick={() => handleOpenChange(false)}
               >
                 取消
               </Button>
@@ -273,74 +322,144 @@ export function ApplicationsPage() {
             </>
           }
         >
-          <form
-            id="create-app-form"
-            onSubmit={handleCreate}
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="app-name" className="text-xs font-medium">
-                应用名称
-              </Label>
-              <Input
-                id="app-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：luix-read"
-                required
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+          <Form {...form}>
+            <form
+              id="create-app-form"
+              noValidate
+              onSubmit={form.handleSubmit((values) =>
+                createMutation.mutate(values),
+              )}
+              className="space-y-4"
+            >
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      htmlFor="app-name"
+                      required
+                      className="text-xs font-medium"
+                    >
+                      应用名称
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        id="app-name"
+                        placeholder="例如：luix-read"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">应用类型</Label>
-              <Select
-                value={type}
-                onValueChange={(v) => setType(v as Application["type"])}
-              >
-                <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="traditional_web">
-                    传统 Web 应用（机密客户端）
-                  </SelectItem>
-                  <SelectItem value="spa">单页应用 SPA（强制 PKCE）</SelectItem>
-                  <SelectItem value="native">原生应用（强制 PKCE）</SelectItem>
-                  <SelectItem value="m2m">机器对机器 M2M</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="app-desc" className="text-xs font-medium">
-                描述（可选）
-              </Label>
-              <Input
-                id="app-desc"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="简要说明用途"
-                className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+              <FormField
+                control={form.control}
+                name="type"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-medium">
+                      应用类型
+                    </FormLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={(v) => {
+                        field.onChange(v);
+                        if (v === "m2m") {
+                          form.clearErrors("redirectText");
+                        } else if (form.getValues("redirectText").trim()) {
+                          void form.trigger("redirectText");
+                        }
+                      }}
+                    >
+                      <FormControl>
+                        <SelectTrigger
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="traditional_web">
+                          传统 Web 应用（机密客户端）
+                        </SelectItem>
+                        <SelectItem value="spa">
+                          单页应用 SPA（强制 PKCE）
+                        </SelectItem>
+                        <SelectItem value="native">
+                          原生应用（强制 PKCE）
+                        </SelectItem>
+                        <SelectItem value="m2m">机器对机器 M2M</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
 
-            {type !== "m2m" && (
-              <div className="space-y-1.5">
-                <Label htmlFor="app-redirects" className="text-xs font-medium">
-                  回调地址 Redirect URIs（每行一个）
-                </Label>
-                <Textarea
-                  id="app-redirects"
-                  rows={3}
-                  value={redirectText}
-                  onChange={(e) => setRedirectText(e.target.value)}
-                  placeholder="https://read.example.com/callback"
-                  className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel
+                      htmlFor="app-desc"
+                      className="text-xs font-medium"
+                    >
+                      描述（可选）
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        id="app-desc"
+                        placeholder="简要说明用途"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {watchedType !== "m2m" && (
+                <FormField
+                  control={form.control}
+                  name="redirectText"
+                  render={({ field, fieldState }) => (
+                    <FormItem className="space-y-1.5">
+                      <FormLabel
+                        htmlFor="app-redirects"
+                        className="text-xs font-medium"
+                      >
+                        回调地址 Redirect URIs（每行一个）
+                      </FormLabel>
+                      <FormControl>
+                        <Textarea
+                          id="app-redirects"
+                          rows={3}
+                          placeholder={
+                            watchedType === "native"
+                              ? "myapp://callback"
+                              : "https://read.example.com/callback"
+                          }
+                          aria-invalid={fieldState.invalid}
+                          className="rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
                 />
-              </div>
-            )}
-          </form>
+              )}
+            </form>
+          </Form>
         </BaseDialog>
       </Dialog>
 

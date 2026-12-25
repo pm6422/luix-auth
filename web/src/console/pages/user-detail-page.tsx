@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
 import { useNavigate, useParams } from "react-router-dom";
+import { z } from "zod";
 import {
   ActionIconButton,
   BackButton,
@@ -8,11 +11,18 @@ import {
   Button,
   ConfirmDialog,
   Dialog,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
   InlineLoading,
   Input,
   Label,
   LoadingButton,
   PageHeader,
+  RequiredFormLabel,
   Select,
   SelectContent,
   SelectItem,
@@ -26,24 +36,90 @@ import { toast } from "sonner";
 import { CopyButton } from "@/components/copy-button";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/format";
+import {
+  optionalEmailSchema,
+  optionalHttpUrlSchema,
+  optionalPhoneSchema,
+  optionalTrimmedMax,
+  optionalUsernameSchema,
+} from "@/lib/validation";
 import { rbacApi, usersApi } from "../api";
+
+const userProfileSchema = z
+  .object({
+    name: optionalTrimmedMax(100, "显示名称"),
+    username: optionalUsernameSchema,
+    email: optionalEmailSchema,
+    emailVerified: z.boolean(),
+    phone: optionalPhoneSchema,
+    avatarUrl: optionalHttpUrlSchema,
+  })
+  .superRefine((values, ctx) => {
+    if (
+      !values.name.trim() &&
+      !values.username.trim() &&
+      !values.email.trim() &&
+      !values.phone.trim()
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: "显示名称、用户名、邮箱和手机号至少填写一项",
+      });
+    }
+  });
+
+type UserProfileFormValues = z.infer<typeof userProfileSchema>;
+
+const EMPTY_PROFILE: UserProfileFormValues = {
+  name: "",
+  username: "",
+  email: "",
+  emailVerified: false,
+  phone: "",
+  avatarUrl: "",
+};
+
+const resetPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(6, "密码长度至少 6 位")
+      .max(128, "密码长度不能超过 128 位"),
+    confirmPassword: z.string().min(1, "请再次输入新密码"),
+  })
+  .superRefine((values, ctx) => {
+    if (values.confirmPassword !== values.password) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirmPassword"],
+        message: "两次输入的密码不一致",
+      });
+    }
+  });
+
+type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
 
 export function UserDetailPage() {
   const { id = "" } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [phone, setPhone] = useState("");
-  const [avatarUrl, setAvatarUrl] = useState("");
   const [selectedRoleId, setSelectedRoleId] = useState("");
-
   const [pwDialogOpen, setPwDialogOpen] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const profileForm = useForm<UserProfileFormValues>({
+    resolver: zodResolver(userProfileSchema),
+    mode: "onTouched",
+    defaultValues: EMPTY_PROFILE,
+  });
+
+  const pwForm = useForm<ResetPasswordFormValues>({
+    resolver: zodResolver(resetPasswordSchema),
+    mode: "onTouched",
+    defaultValues: { password: "", confirmPassword: "" },
+  });
 
   const { data: user, isLoading } = useQuery({
     queryKey: ["users", id],
@@ -70,23 +146,25 @@ export function UserDetailPage() {
 
   useEffect(() => {
     if (!user) return;
-    setName(user.name || "");
-    setUsername(user.username || "");
-    setEmail(user.email || "");
-    setEmailVerified(user.emailVerified);
-    setPhone(user.phone || "");
-    setAvatarUrl(user.avatarUrl || "");
-  }, [user]);
+    profileForm.reset({
+      name: user.name || "",
+      username: user.username || "",
+      email: user.email || "",
+      emailVerified: user.emailVerified,
+      phone: user.phone || "",
+      avatarUrl: user.avatarUrl || "",
+    });
+  }, [user, profileForm]);
 
   const saveMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: UserProfileFormValues) =>
       usersApi.update(id, {
-        name: name.trim(),
-        username: username.trim(),
-        email: email.trim(),
-        emailVerified: Boolean(email.trim()) && emailVerified,
-        phone: phone.trim(),
-        avatarUrl: avatarUrl.trim(),
+        name: values.name.trim(),
+        username: values.username.trim(),
+        email: values.email.trim(),
+        emailVerified: Boolean(values.email.trim()) && values.emailVerified,
+        phone: values.phone.trim(),
+        avatarUrl: values.avatarUrl.trim(),
         mfaRequired: user?.mfaRequired ?? false,
       }),
     onSuccess: async () => {
@@ -106,10 +184,11 @@ export function UserDetailPage() {
   });
 
   const pwMutation = useMutation({
-    mutationFn: () => usersApi.updatePassword(id, newPassword),
+    mutationFn: (values: ResetPasswordFormValues) =>
+      usersApi.updatePassword(id, values.password),
     onSuccess: () => {
       setPwDialogOpen(false);
-      setNewPassword("");
+      pwForm.reset({ password: "", confirmPassword: "" });
       toast.success("密码已重置");
     },
     onError: (err) => toast.error(getErrorMessage(err)),
@@ -175,7 +254,10 @@ export function UserDetailPage() {
                 variant="secondary"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setPwDialogOpen(true)}
+                onClick={() => {
+                  pwForm.reset({ password: "", confirmPassword: "" });
+                  setPwDialogOpen(true);
+                }}
               >
                 重置密码
               </Button>
@@ -190,7 +272,9 @@ export function UserDetailPage() {
               <LoadingButton
                 size="sm"
                 loading={saveMutation.isPending}
-                onClick={() => saveMutation.mutate()}
+                onClick={profileForm.handleSubmit((values) =>
+                  saveMutation.mutate(values),
+                )}
                 className="h-9 px-4 rounded-xl text-xs font-semibold"
               >
                 保存资料
@@ -201,81 +285,147 @@ export function UserDetailPage() {
       </div>
 
       {/* Basic profile */}
-      <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-5">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold">基础档案与状态</h2>
-            <StatusBadge tone={user.suspended ? "rose" : "emerald"}>
-              {user.suspended ? "已禁用" : "正常"}
-            </StatusBadge>
+      <Form {...profileForm}>
+        <form
+          noValidate
+          onSubmit={profileForm.handleSubmit((values) =>
+            saveMutation.mutate(values),
+          )}
+          className="rounded-2xl bg-card border border-border/50 p-5 space-y-5"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-bold">基础档案与状态</h2>
+              <StatusBadge tone={user.suspended ? "rose" : "emerald"}>
+                {user.suspended ? "已禁用" : "正常"}
+              </StatusBadge>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">禁用账号</span>
+              <Switch
+                checked={user.suspended}
+                disabled={suspendMutation.isPending}
+                onCheckedChange={(v) => suspendMutation.mutate(v)}
+              />
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">禁用账号</span>
-            <Switch
-              checked={user.suspended}
-              disabled={suspendMutation.isPending}
-              onCheckedChange={(v) => suspendMutation.mutate(v)}
-            />
-          </div>
-        </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">显示名称</Label>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField
+              control={profileForm.control}
+              name="name"
+              render={({ field, fieldState }) => (
+                <FormItem className="space-y-1.5">
+                  <FormLabel className="text-xs font-medium">
+                    显示名称
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      aria-invalid={fieldState.invalid}
+                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={profileForm.control}
+              name="username"
+              render={({ field, fieldState }) => (
+                <FormItem className="space-y-1.5">
+                  <FormLabel className="text-xs font-medium">用户名</FormLabel>
+                  <FormControl>
+                    <Input
+                      aria-invalid={fieldState.invalid}
+                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={profileForm.control}
+              name="email"
+              render={({ field, fieldState }) => (
+                <FormItem className="space-y-1.5">
+                  <FormLabel className="text-xs font-medium">邮箱</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="email"
+                      aria-invalid={fieldState.invalid}
+                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={profileForm.control}
+              name="phone"
+              render={({ field, fieldState }) => (
+                <FormItem className="space-y-1.5">
+                  <FormLabel className="text-xs font-medium">手机号</FormLabel>
+                  <FormControl>
+                    <Input
+                      aria-invalid={fieldState.invalid}
+                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={profileForm.control}
+              name="avatarUrl"
+              render={({ field, fieldState }) => (
+                <FormItem className="space-y-1.5 sm:col-span-2">
+                  <FormLabel className="text-xs font-medium">
+                    头像 URL
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="https://..."
+                      aria-invalid={fieldState.invalid}
+                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">用户名</Label>
-            <Input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">邮箱</Label>
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">手机号</Label>
-            <Input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-            />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label className="text-xs font-medium">头像 URL</Label>
-            <Input
-              value={avatarUrl}
-              onChange={(e) => setAvatarUrl(e.target.value)}
-              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-            />
-          </div>
-        </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-border/40">
-          <div>
-            <div className="text-sm font-medium">邮箱已验证 (email_verified)</div>
-            <p className="text-xs text-muted-foreground">
-              仅当本地与社交提供商同时标记已验证时才允许自动关联。
-            </p>
-          </div>
-          <Switch
-            checked={emailVerified}
-            onCheckedChange={setEmailVerified}
+          <FormField
+            control={profileForm.control}
+            name="emailVerified"
+            render={({ field }) => (
+              <div className="flex items-center justify-between pt-2 border-t border-border/40">
+                <div>
+                  <div className="text-sm font-medium">
+                    邮箱已验证 (email_verified)
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    仅当本地与社交提供商同时标记已验证时才允许自动关联。
+                  </p>
+                </div>
+                <Switch
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                />
+              </div>
+            )}
           />
-        </div>
-      </div>
+        </form>
+      </Form>
 
       {/* User roles */}
       <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-4">
@@ -370,25 +520,35 @@ export function UserDetailPage() {
         </div>
       </div>
 
-      <Dialog open={pwDialogOpen} onOpenChange={setPwDialogOpen}>
+      <Dialog
+        open={pwDialogOpen}
+        onOpenChange={(open) => {
+          setPwDialogOpen(open);
+          if (!open) pwForm.reset({ password: "", confirmPassword: "" });
+        }}
+      >
         <BaseDialog
           title="重置用户密码"
           description="新密码需符合全局安全策略，并以 Argon2id 加密保存。"
           footer={
             <>
               <Button
+                type="button"
                 variant="secondary"
                 size="sm"
                 className="rounded-xl"
-                onClick={() => setPwDialogOpen(false)}
+                onClick={() => {
+                  setPwDialogOpen(false);
+                  pwForm.reset({ password: "", confirmPassword: "" });
+                }}
               >
                 取消
               </Button>
               <LoadingButton
+                type="submit"
+                form="reset-user-pw-form"
                 size="sm"
                 loading={pwMutation.isPending}
-                disabled={!newPassword}
-                onClick={() => pwMutation.mutate()}
                 className="rounded-xl px-4"
               >
                 确认重置
@@ -396,16 +556,67 @@ export function UserDetailPage() {
             </>
           }
         >
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">新密码</Label>
-            <Input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="输入符合策略的新密码"
-              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
-            />
-          </div>
+          <Form {...pwForm}>
+            <form
+              id="reset-user-pw-form"
+              noValidate
+              onSubmit={pwForm.handleSubmit((values) =>
+                pwMutation.mutate(values),
+              )}
+              className="space-y-4"
+            >
+              <FormField
+                control={pwForm.control}
+                name="password"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      新密码
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="输入符合策略的新密码"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={pwForm.control}
+                name="confirmPassword"
+                render={({ field, fieldState }) => (
+                  <FormItem className="space-y-1.5">
+                    <RequiredFormLabel
+                      required
+                      className="text-xs font-medium"
+                    >
+                      确认新密码
+                    </RequiredFormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="再次输入新密码"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </form>
+          </Form>
         </BaseDialog>
       </Dialog>
 
