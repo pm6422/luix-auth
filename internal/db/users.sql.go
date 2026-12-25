@@ -360,6 +360,43 @@ func (q *Queries) GetUserSessionByID(ctx context.Context, id string) (UserSessio
 	return i, err
 }
 
+const listActiveUserSessionsByUserID = `-- name: ListActiveUserSessionsByUserID :many
+SELECT id, user_id, auth_time, amr, user_agent, ip_address, created_at, last_active_at, expires_at, revoked_at FROM user_sessions
+WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+ORDER BY last_active_at DESC
+`
+
+func (q *Queries) ListActiveUserSessionsByUserID(ctx context.Context, userID string) ([]UserSession, error) {
+	rows, err := q.db.Query(ctx, listActiveUserSessionsByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UserSession{}
+	for rows.Next() {
+		var i UserSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.AuthTime,
+			&i.Amr,
+			&i.UserAgent,
+			&i.IpAddress,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserIdentitiesByUserID = `-- name: ListUserIdentitiesByUserID :many
 SELECT id, user_id, connector_id, provider_user_id, details, created_at FROM user_identities
 WHERE user_id = $1
@@ -471,6 +508,25 @@ WHERE id = $1 AND revoked_at IS NULL
 func (q *Queries) RevokeUserSession(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, revokeUserSession, id)
 	return err
+}
+
+const revokeUserSessionForUser = `-- name: RevokeUserSessionForUser :execrows
+UPDATE user_sessions
+SET revoked_at = now()
+WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+`
+
+type RevokeUserSessionForUserParams struct {
+	ID     string `json:"id"`
+	UserID string `json:"userId"`
+}
+
+func (q *Queries) RevokeUserSessionForUser(ctx context.Context, arg RevokeUserSessionForUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeUserSessionForUser, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const touchUserSession = `-- name: TouchUserSession :exec

@@ -27,6 +27,7 @@ func (s *Server) saveOIDCSettings(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventSettingsUpdate, service.AuditResultSuccess, "", "", map[string]any{"setting": "oidc"})
 	web.WriteJSON(w, http.StatusOK, cfg)
 }
 
@@ -49,6 +50,7 @@ func (s *Server) saveSignInExperience(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventSettingsUpdate, service.AuditResultSuccess, "", "", map[string]any{"setting": "sign_in_experience"})
 	web.WriteJSON(w, http.StatusOK, cfg)
 }
 
@@ -71,11 +73,12 @@ func (s *Server) saveCustomJWTConfig(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventSettingsUpdate, service.AuditResultSuccess, "", "", map[string]any{"setting": "custom_jwt"})
 	web.WriteJSON(w, http.StatusOK, cfg)
 }
 
 func (s *Server) getSecurityPolicy(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.settings.GetSecurityPolicy(r.Context())
+	cfg, err := s.settings.GetSecurityPolicyView(r.Context())
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -93,7 +96,41 @@ func (s *Server) saveSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventSettingsUpdate, service.AuditResultSuccess, "", "", map[string]any{"setting": "security"})
+	view, err := s.settings.GetSecurityPolicyView(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	web.WriteJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) getMFAPolicy(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.settings.GetMFAPolicy(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
 	web.WriteJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) saveMFAPolicy(w http.ResponseWriter, r *http.Request) {
+	var cfg service.MFAPolicy
+	if err := web.DecodeJSON(r, &cfg); err != nil {
+		web.WriteError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request payload")
+		return
+	}
+	if err := s.settings.SaveMFAPolicy(r.Context(), cfg); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	s.recordAdminAudit(r, service.AuditEventSettingsUpdate, service.AuditResultSuccess, "", "", map[string]any{"setting": "mfa"})
+	view, err := s.settings.GetMFAPolicy(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	web.WriteJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) listSigningKeys(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +148,7 @@ func (s *Server) rotateSigningKey(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventKeyRotate, service.AuditResultSuccess, "", "", map[string]any{"kind": "signing_key", "kid": meta.ID})
 	web.WriteJSON(w, http.StatusOK, meta)
 }
 
@@ -120,6 +158,7 @@ func (s *Server) rotateCookieKey(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventKeyRotate, service.AuditResultSuccess, "", "", map[string]any{"kind": "cookie_key", "id": id})
 	web.WriteJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 

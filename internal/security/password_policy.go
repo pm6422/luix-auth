@@ -2,8 +2,15 @@
 package security
 
 import (
+	"bufio"
+	"context"
+	"crypto/sha1" //nolint:gosec // HIBP k-anonymity API requires SHA-1 prefix lookup.
+	"encoding/hex"
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -11,12 +18,20 @@ import (
 type PasswordPolicy struct {
 	// MinLength is the minimum number of characters required (default 8).
 	MinLength int `json:"minLength"`
+	// MaxLength is the maximum number of characters allowed (default 128).
+	MaxLength int `json:"maxLength"`
 	// MinCharTypes is the minimum number of character classes required (1-4: uppercase, lowercase, digit, symbol).
 	MinCharTypes int `json:"minCharTypes"`
-	// RejectRepeatedOrSequential rejects obvious repeated or sequential characters (e.g. AAAA, 1234, abcd).
-	RejectRepeatedOrSequential bool `json:"rejectRepeatedOrSequential"`
+	// RejectRepetition rejects obvious repeated characters (e.g. AAAA, 1111).
+	RejectRepetition bool `json:"rejectRepetition"`
+	// RejectSequential rejects obvious sequential characters (e.g. 1234, abcd).
+	RejectSequential bool `json:"rejectSequential"`
+	// RejectRepeatedOrSequential is kept for backward compatibility with older stored policies.
+	RejectRepeatedOrSequential bool `json:"rejectRepeatedOrSequential,omitempty"`
 	// RejectUserInfo rejects passwords containing user identifier tokens (username, email local part, etc.).
 	RejectUserInfo bool `json:"rejectUserInfo"`
+	// CheckBreached enables Have I Been Pwned k-anonymity password breach checking.
+	CheckBreached bool `json:"checkBreached"`
 	// BannedWords is a case-insensitive list of disallowed words.
 	BannedWords []string `json:"bannedWords"`
 }
@@ -24,10 +39,13 @@ type PasswordPolicy struct {
 // DefaultPasswordPolicy returns the default password policy (NIST minimum length 8 and basic character-class checks).
 func DefaultPasswordPolicy() PasswordPolicy {
 	return PasswordPolicy{
-		MinLength:                  8,
-		MinCharTypes:               1,
-		RejectRepeatedOrSequential: true,
-		RejectUserInfo:             true,
+		MinLength:        8,
+		MaxLength:        128,
+		MinCharTypes:     1,
+		RejectRepetition: true,
+		RejectSequential: true,
+		RejectUserInfo:   true,
+		CheckBreached:    false,
 	}
 }
 
@@ -43,6 +61,9 @@ func (p PasswordPolicy) Validate(password string, userInfoTokens ...string) erro
 	if len(runes) < minLen {
 		reasons = append(reasons, fmt.Sprintf("password must be at least %d characters long", minLen))
 	}
+	if p.MaxLength > 0 && len(runes) > p.MaxLength {
+		reasons = append(reasons, fmt.Sprintf("password must be at most %d characters long", p.MaxLength))
+	}
 
 	minTypes := p.MinCharTypes
 	if minTypes < 1 {
@@ -55,8 +76,13 @@ func (p PasswordPolicy) Validate(password string, userInfoTokens ...string) erro
 		reasons = append(reasons, fmt.Sprintf("password must contain at least %d character types (uppercase, lowercase, digit, symbol)", minTypes))
 	}
 
-	if p.RejectRepeatedOrSequential && hasRepeatedOrSequentialRun(runes, 4) {
-		reasons = append(reasons, "password must not contain repeated or sequential characters (e.g. AAAA, 1234, abcd)")
+	checkRep := p.RejectRepetition || p.RejectRepeatedOrSequential
+	checkSeq := p.RejectSequential || p.RejectRepeatedOrSequential
+	if checkRep && hasRepeatedRun(runes, 4) {
+		reasons = append(reasons, "password must not contain repeated characters (e.g. AAAA, 1111)")
+	}
+	if checkSeq && hasSequentialRun(runes, 4) {
+		reasons = append(reasons, "password must not contain sequential characters (e.g. 1234, abcd)")
 	}
 
 	lower := strings.ToLower(password)
@@ -112,16 +138,72 @@ func countCharTypes(s string) int {
 	return count
 }
 
-func hasRepeatedOrSequentialRun(runes []rune, minRun int) bool {
+func hasRepeatedRun(runes []rune, minRun int) bool {
 	if len(runes) < minRun {
 		return false
 	}
 	for i := 0; i <= len(runes)-minRun; i++ {
-		if isRepeated(runes[i:i+minRun]) || isSequential(runes[i:i+minRun]) {
+		if isRepeated(runes[i : i+minRun]) {
 			return true
 		}
 	}
 	return false
+}
+
+func hasSequentialRun(runes []rune, minRun int) bool {
+	if len(runes) < minRun {
+		return false
+	}
+	for i := 0; i <= len(runes)-minRun; i++ {
+		if isSequential(runes[i : i+minRun]) {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckPasswordBreached checks whether password appears in the Have I Been Pwned k-anonymity range database.
+// Only the first 5 characters of the uppercase SHA-1 digest are sent over the network.
+func CheckPasswordBreached(ctx context.Context, password string) (bool, error) {
+	return checkPasswordBreachedWithClient(ctx, &http.Client{Timeout: 3 * time.Second}, "https://api.pwnedpasswords.com/range/", password)
+}
+
+func checkPasswordBreachedWithClient(ctx context.Context, client *http.Client, baseURL, password string) (bool, error) {
+	sum := sha1.Sum([]byte(password)) //nolint:gosec // HIBP k-anonymity requires SHA-1.
+	hexSum := strings.ToUpper(hex.EncodeToString(sum[:]))
+	prefix := hexSum[:5]
+	suffix := hexSum[5:]
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/"+prefix, nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Add-Padding", "true")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("hibp returned status %d", resp.StatusCode)
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		cand, countStr, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(cand), suffix) {
+			count, err := strconv.Atoi(strings.TrimSpace(countStr))
+			if err == nil && count > 0 {
+				return true, nil
+			}
+		}
+	}
+	return false, scanner.Err()
 }
 
 func isRepeated(seq []rune) bool {

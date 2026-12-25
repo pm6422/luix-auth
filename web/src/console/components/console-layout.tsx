@@ -10,10 +10,14 @@ import {
   cn,
 } from "@luixtech/ui";
 import {
+  BoltBoldDuotone,
+  ChartSquareBoldDuotone,
+  ClipboardTextBoldDuotone,
   CodeSquareBoldDuotone,
   HamburgerMenuLinear,
   KeyMinimalisticBoldDuotone,
   LinkSquareBoldDuotone,
+  LockKeyholeBoldDuotone,
   PaletteBoldDuotone,
   ServerBoldDuotone,
   SettingsBoldDuotone,
@@ -39,6 +43,21 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
+    title: "总览",
+    items: [
+      {
+        label: "开始上手",
+        to: "/get-started",
+        icon: <BoltBoldDuotone size={18} />,
+      },
+      {
+        label: "仪表盘",
+        to: "/dashboard",
+        icon: <ChartSquareBoldDuotone size={18} />,
+      },
+    ],
+  },
+  {
     title: "身份验证",
     items: [
       {
@@ -50,6 +69,11 @@ const NAV_GROUPS: NavGroup[] = [
         label: "登录与账户",
         to: "/sign-in-experience",
         icon: <KeyMinimalisticBoldDuotone size={18} />,
+      },
+      {
+        label: "多因素认证",
+        to: "/mfa",
+        icon: <LockKeyholeBoldDuotone size={18} />,
       },
       {
         label: "连接器",
@@ -95,6 +119,11 @@ const NAV_GROUPS: NavGroup[] = [
         label: "自定义 JWT",
         to: "/custom-jwt",
         icon: <CodeSquareBoldDuotone size={18} />,
+      },
+      {
+        label: "审计日志",
+        to: "/audit-logs",
+        icon: <ClipboardTextBoldDuotone size={18} />,
       },
     ],
   },
@@ -175,7 +204,7 @@ export function ConsoleLayout({ admin, onSignOut }: ConsoleLayoutProps) {
         </Button>
 
         <Link
-          to="/applications"
+          to="/dashboard"
           className="inline-flex items-center gap-2.5 shrink-0 hover:opacity-90 transition-opacity"
         >
           <PassportLogo size="md" />

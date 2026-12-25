@@ -71,6 +71,10 @@ func (s *Server) createApplication(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventAppCreate, service.AuditResultSuccess, "", app.ID, map[string]any{
+		"name": app.Name,
+		"type": app.Type,
+	})
 	resp := map[string]any{"application": app}
 	if defaultSecret != nil {
 		resp["defaultSecret"] = defaultSecret
@@ -102,10 +106,12 @@ func (s *Server) updateApplication(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteApplication(w http.ResponseWriter, r *http.Request) {
-	if err := s.apps.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
+	appID := chi.URLParam(r, "id")
+	if err := s.apps.Delete(r.Context(), appID); err != nil {
 		writeServiceError(w, err)
 		return
 	}
+	s.recordAdminAudit(r, service.AuditEventAppDelete, service.AuditResultSuccess, "", "", map[string]any{"deletedApplicationId": appID})
 	web.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

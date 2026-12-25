@@ -27,10 +27,14 @@ type Handler struct {
 	users      *service.UserService
 	sessions   *service.SessionService
 	settings   *service.SettingsService
-	connectors *service.ConnectorService
-	endpoint   string
-	ssoManager *scs.SessionManager
-	trustProxy bool
+	connectors    *service.ConnectorService
+	verification  *service.VerificationService
+	mfa           *service.MFAService
+	audit         *service.AuditService
+	endpoint      string
+	ssoManager    *scs.SessionManager
+	trustProxy    bool
+	secureCookies bool
 }
 
 // NewHandler creates the sign-in experience HTTP handler.
@@ -63,12 +67,60 @@ func (h *Handler) WithSocial(connectors *service.ConnectorService, endpoint stri
 	return h
 }
 
+// WithVerification attaches the email verification code service.
+func (h *Handler) WithVerification(v *service.VerificationService) *Handler {
+	h.verification = v
+	return h
+}
+
+// WithMFA attaches the multi-factor authentication service and cookie security flag.
+func (h *Handler) WithMFA(m *service.MFAService, secureCookies bool) *Handler {
+	h.mfa = m
+	h.secureCookies = secureCookies
+	return h
+}
+
+// WithAudit attaches the audit logging service for interaction events.
+func (h *Handler) WithAudit(audit *service.AuditService) *Handler {
+	h.audit = audit
+	return h
+}
+
+func (h *Handler) recordAudit(r *http.Request, entry service.AuditEntry) {
+	if h.audit == nil {
+		return
+	}
+	if entry.IPAddress == "" {
+		entry.IPAddress = auth.ClientIP(r, h.trustProxy)
+	}
+	if entry.UserAgent == "" {
+		entry.UserAgent = r.UserAgent()
+	}
+	if entry.ActorType == "" {
+		entry.ActorType = service.AuditActorUser
+	}
+	h.audit.Record(r.Context(), entry)
+}
+
 // RegisterRoutes registers interaction, experience config, social callback, and credential routes on the :3011 router.
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/interaction/{authRequestID}", h.HandleInteraction)
 	r.Get("/api/experience/config", h.HandleExperienceConfig)
 	r.Post("/api/experience/sign-in/password", h.HandlePasswordSignIn)
 	r.Post("/api/experience/register", h.HandleUsernameRegister)
+	r.Post("/api/experience/verification-code/send", h.HandleSendVerificationCode)
+	r.Post("/api/experience/sign-in/email-code", h.HandleEmailCodeSignIn)
+	r.Post("/api/experience/register/email", h.HandleEmailRegister)
+	r.Post("/api/experience/forgot-password/reset", h.HandleForgotPasswordReset)
+	r.Post("/api/experience/profile/complete", h.HandleCompleteProfile)
+	r.Post("/api/experience/mfa/totp/setup", h.HandleMFATOTPSetup)
+	r.Post("/api/experience/mfa/totp/confirm", h.HandleMFATOTPConfirm)
+	r.Post("/api/experience/mfa/webauthn/register/start", h.HandleMFAWebAuthnRegisterStart)
+	r.Post("/api/experience/mfa/webauthn/register/finish", h.HandleMFAWebAuthnRegisterFinish)
+	r.Post("/api/experience/mfa/webauthn/verify/start", h.HandleMFAWebAuthnVerifyStart)
+	r.Post("/api/experience/mfa/webauthn/verify/finish", h.HandleMFAWebAuthnVerifyFinish)
+	r.Post("/api/experience/mfa/email/send", h.HandleMFAEmailSend)
+	r.Post("/api/experience/mfa/verify", h.HandleMFAVerify)
 	r.Get("/api/experience/social/{slug}/start", h.HandleSocialStart)
 	r.Post("/api/experience/social/{slug}/start", h.HandleSocialStart)
 	r.Get("/callback/{slug}", h.HandleSocialCallback)
@@ -108,6 +160,14 @@ func (h *Handler) HandleInteraction(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 					if !allowed {
+						h.recordAudit(r, service.AuditEntry{
+							EventKey:      service.AuditEventAccessDenied,
+							Result:        service.AuditResultFailed,
+							ActorID:       user.ID,
+							UserID:        user.ID,
+							ApplicationID: app.ID,
+							Payload:       map[string]any{"stage": "sso_silent"},
+						})
 						if silentOnly {
 							op.AuthRequestError(w, r, ar, oidc.ErrAccessDenied().WithDescription("user is not allowed to access this application"), h.runtime.Provider)
 							return
@@ -126,6 +186,14 @@ func (h *Handler) HandleInteraction(w http.ResponseWriter, r *http.Request) {
 						http.Error(w, "failed to complete auth request", http.StatusInternalServerError)
 						return
 					}
+					h.recordAudit(r, service.AuditEntry{
+						EventKey:      service.AuditEventSignInSSO,
+						Result:        service.AuditResultSuccess,
+						ActorID:       user.ID,
+						UserID:        user.ID,
+						ApplicationID: app.ID,
+						Payload:       map[string]any{"sessionId": sess.ID, "silent": silentOnly},
+					})
 					http.Redirect(w, r, "/oidc/auth/callback?id="+url.QueryEscape(ar.GetID()), http.StatusFound)
 					return
 				}
@@ -144,6 +212,7 @@ type passwordSignInRequest struct {
 	AuthRequestID string `json:"authRequestId"`
 	Identifier    string `json:"identifier"`
 	Password      string `json:"password"`
+	CaptchaToken  string `json:"captchaToken"`
 }
 
 // HandlePasswordSignIn verifies username/email and password, creates an SSO session, and completes the auth request.
@@ -165,16 +234,30 @@ func (h *Handler) HandlePasswordSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ip := auth.ClientIP(r, h.trustProxy)
+	if err := h.verifyCaptchaIfEnabled(r, body.CaptchaToken, ip, app.ID); err != nil {
+		web.WriteError(w, http.StatusBadRequest, "CAPTCHA_FAILED", "CAPTCHA verification failed; please try again")
+		return
+	}
 	user, err := h.users.AuthenticatePassword(r.Context(), body.Identifier, body.Password, ip)
 	if err != nil {
+		reason := "invalid_credentials"
 		switch {
 		case errors.Is(err, service.ErrAccountLocked):
+			reason = "account_locked"
 			web.WriteError(w, http.StatusTooManyRequests, "ACCOUNT_LOCKED", "Too many failed attempts; please try again later")
 		case errors.Is(err, service.ErrAccountDisabled):
+			reason = "account_disabled"
 			web.WriteError(w, http.StatusForbidden, "ACCOUNT_DISABLED", "This account has been suspended")
 		default:
 			web.WriteError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Invalid username/email or password")
 		}
+		h.recordAudit(r, service.AuditEntry{
+			EventKey:      service.AuditEventSignInPassword,
+			Result:        service.AuditResultFailed,
+			ApplicationID: app.ID,
+			IPAddress:     ip,
+			Payload:       map[string]any{"identifier": strings.TrimSpace(body.Identifier), "reason": reason},
+		})
 		return
 	}
 
@@ -184,16 +267,33 @@ func (h *Handler) HandlePasswordSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !allowed {
+		h.recordAudit(r, service.AuditEntry{
+			EventKey:      service.AuditEventAccessDenied,
+			Result:        service.AuditResultFailed,
+			ActorID:       user.ID,
+			UserID:        user.ID,
+			ApplicationID: app.ID,
+			IPAddress:     ip,
+			Payload:       map[string]any{"stage": "password_sign_in"},
+		})
 		web.WriteError(w, http.StatusForbidden, "ACCESS_DENIED", "You do not have permission to access this application")
 		return
 	}
 
-	redirectTo, err := h.establishSessionAndComplete(w, r, ar, user.ID, []string{"pwd"}, ip)
+	sie, err := h.settings.GetSignInExperience(r.Context())
 	if err != nil {
-		web.WriteError(w, http.StatusInternalServerError, "SESSION_ERROR", "Failed to establish SSO session")
+		web.WriteError(w, http.StatusInternalServerError, "SETTINGS_ERROR", "Failed to load sign-in experience settings")
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]string{"redirectTo": redirectTo})
+	h.recordAudit(r, service.AuditEntry{
+		EventKey:      service.AuditEventSignInPassword,
+		Result:        service.AuditResultSuccess,
+		ActorID:       user.ID,
+		UserID:        user.ID,
+		ApplicationID: app.ID,
+		IPAddress:     ip,
+	})
+	h.finishOrCollectProfile(w, r, ar, user.ID, user.Name, user.Username, []string{"pwd"}, ip, sie)
 }
 
 type registerRequest struct {
@@ -201,6 +301,7 @@ type registerRequest struct {
 	Username      string `json:"username"`
 	Password      string `json:"password"`
 	Name          string `json:"name"`
+	CaptchaToken  string `json:"captchaToken"`
 }
 
 // HandleUsernameRegister handles Phase 1 self-service registration (username + password only; unverified self-supplied emails are disallowed).
@@ -224,12 +325,26 @@ func (h *Handler) HandleUsernameRegister(w http.ResponseWriter, r *http.Request)
 		web.WriteError(w, http.StatusForbidden, "SIGN_UP_DISABLED", "Self-service username registration is disabled")
 		return
 	}
-	if strings.TrimSpace(body.Username) == "" || body.Password == "" {
+	trimmedUser := strings.TrimSpace(body.Username)
+	if trimmedUser == "" || body.Password == "" {
 		web.WriteError(w, http.StatusBadRequest, "INVALID_INPUT", "Username and password are required")
+		return
+	}
+	if len(trimmedUser) < sie.UsernameMinLength || len(trimmedUser) > sie.UsernameMaxLength {
+		web.WriteError(w, http.StatusBadRequest, "INVALID_USERNAME", "Username length violates policy")
 		return
 	}
 
 	appID := ar.Row().ApplicationID
+	ip := auth.ClientIP(r, h.trustProxy)
+	if err := h.verifyCaptchaIfEnabled(r, body.CaptchaToken, ip, appID); err != nil {
+		web.WriteError(w, http.StatusBadRequest, "CAPTCHA_FAILED", "CAPTCHA verification failed; please try again")
+		return
+	}
+	if err := h.checkBreachedIfEnabled(r, body.Password); err != nil {
+		web.WriteError(w, http.StatusBadRequest, "PASSWORD_BREACHED", "This password appears in known data breaches; please choose another")
+		return
+	}
 	user, err := h.users.Create(r.Context(), service.CreateUserInput{
 		Username:        body.Username,
 		Name:            body.Name,
@@ -237,15 +352,22 @@ func (h *Handler) HandleUsernameRegister(w http.ResponseWriter, r *http.Request)
 		RegisteredAppID: &appID,
 	})
 	if err != nil {
+		reason := "create_failed"
 		if errors.Is(err, service.ErrConflict) {
+			reason = "username_taken"
 			web.WriteError(w, http.StatusConflict, "USERNAME_TAKEN", "Username is already in use")
-			return
-		}
-		if errors.Is(err, service.ErrInvalidInput) {
+		} else if errors.Is(err, service.ErrInvalidInput) {
+			reason = "invalid_input"
 			web.WriteError(w, http.StatusBadRequest, "INVALID_INPUT", err.Error())
-			return
+		} else {
+			web.WriteError(w, http.StatusInternalServerError, "CREATE_USER_FAILED", "Failed to create account")
 		}
-		web.WriteError(w, http.StatusInternalServerError, "CREATE_USER_FAILED", "Failed to create account")
+		h.recordAudit(r, service.AuditEntry{
+			EventKey:      service.AuditEventRegisterUsername,
+			Result:        service.AuditResultFailed,
+			ApplicationID: appID,
+			Payload:       map[string]any{"username": strings.TrimSpace(body.Username), "reason": reason},
+		})
 		return
 	}
 
@@ -256,16 +378,28 @@ func (h *Handler) HandleUsernameRegister(w http.ResponseWriter, r *http.Request)
 	}
 	allowed, err := h.apps.EvaluateAccess(r.Context(), app, user.ID)
 	if err != nil || !allowed {
+		h.recordAudit(r, service.AuditEntry{
+			EventKey:      service.AuditEventAccessDenied,
+			Result:        service.AuditResultFailed,
+			ActorID:       user.ID,
+			UserID:        user.ID,
+			ApplicationID: appID,
+			Payload:       map[string]any{"stage": "register_username"},
+		})
 		web.WriteError(w, http.StatusForbidden, "ACCESS_DENIED", "Account created but not authorized for this application")
 		return
 	}
 
-	redirectTo, err := h.establishSessionAndComplete(w, r, ar, user.ID, []string{"pwd"}, auth.ClientIP(r, h.trustProxy))
-	if err != nil {
-		web.WriteError(w, http.StatusInternalServerError, "SESSION_ERROR", "Failed to establish SSO session")
-		return
-	}
-	web.WriteJSON(w, http.StatusOK, map[string]string{"redirectTo": redirectTo})
+	h.recordAudit(r, service.AuditEntry{
+		EventKey:      service.AuditEventRegisterUsername,
+		Result:        service.AuditResultSuccess,
+		ActorID:       user.ID,
+		UserID:        user.ID,
+		ApplicationID: appID,
+		IPAddress:     ip,
+		Payload:       map[string]any{"username": strings.TrimSpace(body.Username)},
+	})
+	h.finishOrCollectProfile(w, r, ar, user.ID, user.Name, user.Username, []string{"pwd"}, ip, sie)
 }
 
 func (h *Handler) establishSessionAndComplete(w http.ResponseWriter, r *http.Request, ar *oidcprovider.AuthRequest, userID string, amr []string, ip string) (string, error) {

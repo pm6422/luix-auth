@@ -11,12 +11,17 @@ import (
 // Server holds all dependencies for the :3012 Management API (/api/v1/*).
 type Server struct {
 	issuer        string
+	endpoint      string
 	mgmtIndicator string
 	adminEndpoint string
 	adminSession  *scs.SessionManager
 	admins        *service.AdminService
 	apps          *service.ApplicationService
 	users         *service.UserService
+	sessions      *service.SessionService
+	mfa           *service.MFAService
+	audit         *service.AuditService
+	dashboard     *service.DashboardService
 	rbac          *service.RBACService
 	connectors    *service.ConnectorService
 	settings      *service.SettingsService
@@ -26,12 +31,17 @@ type Server struct {
 // Config defines the dependencies required to initialize a Management API Server.
 type Config struct {
 	Issuer        string
+	Endpoint      string
 	MgmtIndicator string
 	AdminEndpoint string
 	AdminSession  *scs.SessionManager
 	Admins        *service.AdminService
 	Apps          *service.ApplicationService
 	Users         *service.UserService
+	Sessions      *service.SessionService
+	MFA           *service.MFAService
+	Audit         *service.AuditService
+	Dashboard     *service.DashboardService
 	RBAC          *service.RBACService
 	Connectors    *service.ConnectorService
 	Settings      *service.SettingsService
@@ -42,12 +52,17 @@ type Config struct {
 func NewServer(cfg Config) *Server {
 	return &Server{
 		issuer:        strings.TrimRight(strings.TrimSpace(cfg.Issuer), "/"),
+		endpoint:      strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/"),
 		mgmtIndicator: strings.TrimRight(strings.TrimSpace(cfg.MgmtIndicator), "/"),
 		adminEndpoint: strings.TrimRight(strings.TrimSpace(cfg.AdminEndpoint), "/"),
 		adminSession:  cfg.AdminSession,
 		admins:        cfg.Admins,
 		apps:          cfg.Apps,
 		users:         cfg.Users,
+		sessions:      cfg.Sessions,
+		mfa:           cfg.MFA,
+		audit:         cfg.Audit,
+		dashboard:     cfg.Dashboard,
 		rbac:          cfg.RBAC,
 		connectors:    cfg.Connectors,
 		settings:      cfg.Settings,
@@ -59,6 +74,12 @@ func NewServer(cfg Config) *Server {
 func (s *Server) RegisterRoutes(r chi.Router) {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(s.AuthMiddleware)
+
+		// Overview, metadata, and audit logs
+		r.Get("/meta", s.getSystemMeta)
+		r.Get("/dashboard", s.getDashboardOverview)
+		r.Get("/audit-logs", s.listAuditLogs)
+		r.Get("/audit-logs/{id}", s.getAuditLog)
 
 		// Applications
 		r.Get("/applications", s.listApplications)
@@ -89,6 +110,15 @@ func (s *Server) RegisterRoutes(r chi.Router) {
 		r.Delete("/users/{id}/roles/{roleId}", s.removeUserRole)
 		r.Get("/users/{id}/identities", s.listUserIdentities)
 		r.Delete("/users/{id}/identities/{identityId}", s.deleteUserIdentity)
+		r.Get("/users/{id}/sessions", s.listUserSessions)
+		r.Delete("/users/{id}/sessions/{sessionId}", s.revokeUserSession)
+		r.Delete("/users/{id}/sessions", s.revokeAllUserSessions)
+		r.Get("/users/{id}/mfa-factors", s.listUserMFAFactors)
+		r.Delete("/users/{id}/mfa-factors/{factorId}", s.deleteUserMFAFactor)
+		r.Delete("/users/{id}/mfa-factors", s.resetUserMFA)
+		r.Get("/users/{id}/trusted-devices", s.listUserTrustedDevices)
+		r.Delete("/users/{id}/trusted-devices/{deviceId}", s.revokeUserTrustedDevice)
+		r.Delete("/users/{id}/trusted-devices", s.revokeAllUserTrustedDevices)
 
 		// API resources, scopes, and roles
 		r.Get("/resources", s.listResources)
@@ -126,6 +156,8 @@ func (s *Server) RegisterRoutes(r chi.Router) {
 		r.Put("/settings/custom-jwt", s.saveCustomJWTConfig)
 		r.Get("/settings/security", s.getSecurityPolicy)
 		r.Put("/settings/security", s.saveSecurityPolicy)
+		r.Get("/settings/mfa", s.getMFAPolicy)
+		r.Put("/settings/mfa", s.saveMFAPolicy)
 
 		r.Get("/signing-keys", s.listSigningKeys)
 		r.Post("/signing-keys/rotate", s.rotateSigningKey)

@@ -471,3 +471,17 @@ func (q *Queries) RevokeOIDCTokensBySessionID(ctx context.Context, sessionID *st
 	}
 	return result.RowsAffected(), nil
 }
+
+const revokeOIDCTokensByUserID = `-- name: RevokeOIDCTokensByUserID :execrows
+UPDATE oidc_tokens
+SET revoked_at = now()
+WHERE user_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeOIDCTokensByUserID(ctx context.Context, userID *string) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeOIDCTokensByUserID, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}

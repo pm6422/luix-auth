@@ -17,6 +17,7 @@ import (
 // Handler holds dependencies for the admin console authentication handlers.
 type Handler struct {
 	admins        *service.AdminService
+	audit         *service.AuditService
 	adminSession  *scs.SessionManager
 	adminEndpoint string
 	trustProxy    bool
@@ -35,6 +36,12 @@ func NewHandler(
 		adminEndpoint: strings.TrimRight(strings.TrimSpace(adminEndpoint), "/"),
 		trustProxy:    trustProxy,
 	}
+}
+
+// WithAudit attaches the audit logging service for administrator sign-in events.
+func (h *Handler) WithAudit(audit *service.AuditService) *Handler {
+	h.audit = audit
+	return h
 }
 
 // RegisterRoutes registers administrator login, logout, and current-session routes (mounted on :3012).
@@ -63,13 +70,26 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	ip := auth.ClientIP(r, h.trustProxy)
 	adm, err := h.admins.Authenticate(r.Context(), body.Username, body.Password, ip)
 	if err != nil {
+		reason := "invalid_credentials"
 		switch {
 		case errors.Is(err, service.ErrAccountLocked):
+			reason = "account_locked"
 			web.WriteError(w, http.StatusTooManyRequests, "ACCOUNT_LOCKED", "Too many failed attempts; please try again later")
 		case errors.Is(err, service.ErrAccountDisabled):
+			reason = "account_disabled"
 			web.WriteError(w, http.StatusForbidden, "ACCOUNT_DISABLED", "Administrator account is disabled")
 		default:
 			web.WriteError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Invalid username or password")
+		}
+		if h.audit != nil {
+			h.audit.Record(r.Context(), service.AuditEntry{
+				EventKey:  service.AuditEventAdminSignIn,
+				Result:    service.AuditResultFailed,
+				ActorType: service.AuditActorAdmin,
+				IPAddress: ip,
+				UserAgent: r.UserAgent(),
+				Payload:   map[string]any{"username": strings.TrimSpace(body.Username), "reason": reason},
+			})
 		}
 		return
 	}
@@ -78,6 +98,17 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.adminSession.Put(r.Context(), auth.SessionKeyAdminUserID, adm.ID)
+	if h.audit != nil {
+		h.audit.Record(r.Context(), service.AuditEntry{
+			EventKey:  service.AuditEventAdminSignIn,
+			Result:    service.AuditResultSuccess,
+			ActorType: service.AuditActorAdmin,
+			ActorID:   adm.ID,
+			IPAddress: ip,
+			UserAgent: r.UserAgent(),
+			Payload:   map[string]any{"username": adm.Username},
+		})
+	}
 	web.WriteJSON(w, http.StatusOK, adm)
 }
 

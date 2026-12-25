@@ -90,6 +90,20 @@ type ApplicationSecret struct {
 	CreatedAt     time.Time  `json:"createdAt"`
 }
 
+type AuditLog struct {
+	ID            string    `json:"id"`
+	EventKey      string    `json:"eventKey"`
+	Result        string    `json:"result"`
+	ActorType     string    `json:"actorType"`
+	ActorID       string    `json:"actorId"`
+	UserID        *string   `json:"userId"`
+	ApplicationID *string   `json:"applicationId"`
+	IpAddress     string    `json:"ipAddress"`
+	UserAgent     string    `json:"userAgent"`
+	Payload       string    `json:"payload"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
 type Connector struct {
 	ID           string    `json:"id"`
 	Slug         string    `json:"slug"`
@@ -206,6 +220,18 @@ type SystemSetting struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+type TrustedDevice struct {
+	ID         string    `json:"id"`
+	UserID     string    `json:"userId"`
+	TokenHash  string    `json:"tokenHash"`
+	DeviceName string    `json:"deviceName"`
+	UserAgent  string    `json:"userAgent"`
+	IpAddress  string    `json:"ipAddress"`
+	LastUsedAt time.Time `json:"lastUsedAt"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
 type User struct {
 	ID              string     `json:"id"`
 	Username        *string    `json:"username"`
@@ -226,6 +252,14 @@ type User struct {
 	UpdatedAt       time.Time  `json:"updatedAt"`
 }
 
+type UserBackupCode struct {
+	ID        string     `json:"id"`
+	UserID    string     `json:"userId"`
+	CodeHash  string     `json:"codeHash"`
+	UsedAt    *time.Time `json:"usedAt"`
+	CreatedAt time.Time  `json:"createdAt"`
+}
+
 type UserIdentity struct {
 	ID             string    `json:"id"`
 	UserID         string    `json:"userId"`
@@ -233,6 +267,21 @@ type UserIdentity struct {
 	ProviderUserID string    `json:"providerUserId"`
 	Details        string    `json:"details"`
 	CreatedAt      time.Time `json:"createdAt"`
+}
+
+type UserMfaFactor struct {
+	ID           string     `json:"id"`
+	UserID       string     `json:"userId"`
+	FactorType   string     `json:"factorType"`
+	Name         string     `json:"name"`
+	SecretEnc    string     `json:"secretEnc"`
+	CredentialID *string    `json:"credentialId"`
+	PublicKey    []byte     `json:"publicKey"`
+	SignCount    int64      `json:"signCount"`
+	Transports   []string   `json:"transports"`
+	Verified     bool       `json:"verified"`
+	LastUsedAt   *time.Time `json:"lastUsedAt"`
+	CreatedAt    time.Time  `json:"createdAt"`
 }
 
 type UserRole struct {
@@ -251,4 +300,16 @@ type UserSession struct {
 	LastActiveAt time.Time  `json:"lastActiveAt"`
 	ExpiresAt    time.Time  `json:"expiresAt"`
 	RevokedAt    *time.Time `json:"revokedAt"`
+}
+
+type VerificationCode struct {
+	ID          string     `json:"id"`
+	Identifier  string     `json:"identifier"`
+	Purpose     string     `json:"purpose"`
+	CodeHash    string     `json:"codeHash"`
+	Attempts    int32      `json:"attempts"`
+	MaxAttempts int32      `json:"maxAttempts"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	ConsumedAt  *time.Time `json:"consumedAt"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }

@@ -83,14 +83,18 @@ func run(ctx context.Context, cmd string) error {
 	}
 	hasher := crypto.NewPasswordHasher()
 	q := db.New(pool)
-	settingsSvc := service.NewSettingsService(q)
+	settingsSvc := service.NewSettingsService(q).WithCipher(cipher)
 	keySvc := service.NewKeyService(pool, cipher)
 	adminSvc := service.NewAdminService(q, hasher, settingsSvc)
 	appSvc := service.NewApplicationService(q, cipher)
 	userSvc := service.NewUserService(q, hasher, settingsSvc)
 	rbacSvc := service.NewRBACService(q)
 	sessionSvc := service.NewSessionService(q)
+	auditSvc := service.NewAuditService(q)
+	dashboardSvc := service.NewDashboardService(q)
 	connectorSvc := service.NewConnectorService(pool, cipher, settingsSvc)
+	verificationSvc := service.NewVerificationService(q, connectorSvc, settingsSvc)
+	mfaSvc := service.NewMFAService(q, cipher, settingsSvc, cfg.Endpoint)
 
 	if err := service.EnsureBootstrap(ctx, pool, settingsSvc, keySvc, adminSvc, service.BootstrapOptions{
 		ManagementAPIIndicator: cfg.ManagementAPIIndicator(),
@@ -126,17 +130,26 @@ func run(ctx context.Context, cmd string) error {
 			return err
 		}
 		expHandler := experience.NewHandler(q, oidcRuntime, appSvc, userSvc, sessionSvc, settingsSvc, ssoManager, cfg.TrustProxyHeader).
-			WithSocial(connectorSvc, cfg.Endpoint)
+			WithSocial(connectorSvc, cfg.Endpoint).
+			WithVerification(verificationSvc).
+			WithMFA(mfaSvc, cfg.SecureCookies).
+			WithAudit(auditSvc)
 
-		adminHandler := admin.NewHandler(adminSvc, adminSession, cfg.AdminEndpoint, cfg.TrustProxyHeader)
+		adminHandler := admin.NewHandler(adminSvc, adminSession, cfg.AdminEndpoint, cfg.TrustProxyHeader).
+			WithAudit(auditSvc)
 		mgmtServer := management.NewServer(management.Config{
 			Issuer:        cfg.IssuerURI(),
+			Endpoint:      cfg.Endpoint,
 			MgmtIndicator: cfg.ManagementAPIIndicator(),
 			AdminEndpoint: cfg.AdminEndpoint,
 			AdminSession:  adminSession,
 			Admins:        adminSvc,
 			Apps:          appSvc,
 			Users:         userSvc,
+			Sessions:      sessionSvc,
+			MFA:           mfaSvc,
+			Audit:         auditSvc,
+			Dashboard:     dashboardSvc,
 			RBAC:          rbacSvc,
 			Connectors:    connectorSvc,
 			Settings:      settingsSvc,
@@ -308,6 +321,22 @@ func runBackgroundCleanup(ctx context.Context, q *db.Queries, interval time.Dura
 				slog.Warn("Failed to clean up expired login lockouts.", "err", err)
 			} else if n > 0 {
 				slog.Info("Cleaned up expired login lockouts.", "count", n)
+			}
+			auditCutoff := time.Now().UTC().Add(-90 * 24 * time.Hour)
+			if n, err := q.DeleteOldAuditLogs(ctx, auditCutoff); err != nil {
+				slog.Warn("Failed to clean up expired audit logs.", "err", err)
+			} else if n > 0 {
+				slog.Info("Cleaned up expired audit logs.", "count", n)
+			}
+			if n, err := q.DeleteExpiredVerificationCodes(ctx, &cutoff); err != nil {
+				slog.Warn("Failed to clean up expired verification codes.", "err", err)
+			} else if n > 0 {
+				slog.Info("Cleaned up expired verification codes.", "count", n)
+			}
+			if n, err := q.DeleteExpiredTrustedDevices(ctx); err != nil {
+				slog.Warn("Failed to clean up expired trusted devices.", "err", err)
+			} else if n > 0 {
+				slog.Info("Cleaned up expired trusted devices.", "count", n)
 			}
 		}
 	}

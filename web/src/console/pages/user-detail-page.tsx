@@ -34,6 +34,7 @@ import {
 import { AddCircleLinear, TrashBin2BoldDuotone } from "solar-icon-set";
 import { toast } from "sonner";
 import { CopyButton } from "@/components/copy-button";
+import { SegmentedTabs } from "@/components/segmented-tabs";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -43,7 +44,35 @@ import {
   optionalTrimmedMax,
   optionalUsernameSchema,
 } from "@/lib/validation";
-import { rbacApi, usersApi } from "../api";
+import { auditLogsApi, rbacApi, usersApi, type AuditLogView } from "../api";
+
+function summarizeUserAgent(ua: string): string {
+  if (!ua) return "未知设备";
+  const lower = ua.toLowerCase();
+  const browser = lower.includes("edg/")
+    ? "Edge"
+    : lower.includes("chrome/")
+      ? "Chrome"
+      : lower.includes("firefox/")
+        ? "Firefox"
+        : lower.includes("safari/")
+          ? "Safari"
+          : "浏览器";
+  const os = lower.includes("iphone")
+    ? "iPhone"
+    : lower.includes("ipad")
+      ? "iPad"
+      : lower.includes("android")
+        ? "Android"
+        : lower.includes("mac os") || lower.includes("macintosh")
+          ? "macOS"
+          : lower.includes("windows")
+            ? "Windows"
+            : lower.includes("linux")
+              ? "Linux"
+              : "未知系统";
+  return `${browser} · ${os}`;
+}
 
 const userProfileSchema = z
   .object({
@@ -105,9 +134,15 @@ export function UserDetailPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
+  const [activeTab, setActiveTab] = useState<
+    "settings" | "mfa" | "sessions" | "logs"
+  >("settings");
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [pwDialogOpen, setPwDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [resetMFAOpen, setResetMFAOpen] = useState(false);
+  const [revokeAllOpen, setRevokeAllOpen] = useState(false);
+  const [selectedLog, setSelectedLog] = useState<AuditLogView | null>(null);
 
   const profileForm = useForm<UserProfileFormValues>({
     resolver: zodResolver(userProfileSchema),
@@ -142,6 +177,30 @@ export function UserDetailPage() {
     queryKey: ["users", id, "identities"],
     queryFn: () => usersApi.listIdentities(id),
     enabled: Boolean(id),
+  });
+
+  const { data: mfaData, isLoading: mfaLoading } = useQuery({
+    queryKey: ["users", id, "mfa"],
+    queryFn: () => usersApi.listMFAFactors(id),
+    enabled: Boolean(id) && activeTab === "mfa",
+  });
+
+  const { data: trustedDevices = [], isLoading: devicesLoading } = useQuery({
+    queryKey: ["users", id, "trusted-devices"],
+    queryFn: () => usersApi.listTrustedDevices(id),
+    enabled: Boolean(id) && activeTab === "mfa",
+  });
+
+  const { data: sessions = [], isLoading: sessionsLoading } = useQuery({
+    queryKey: ["users", id, "sessions"],
+    queryFn: () => usersApi.listSessions(id),
+    enabled: Boolean(id) && activeTab === "sessions",
+  });
+
+  const { data: userLogsData, isLoading: logsLoading } = useQuery({
+    queryKey: ["audit-logs", "user", id],
+    queryFn: () => auditLogsApi.list({ userId: id, limit: 30, offset: 0 }),
+    enabled: Boolean(id) && activeTab === "logs",
   });
 
   useEffect(() => {
@@ -232,6 +291,82 @@ export function UserDetailPage() {
     onError: (err) => toast.error(getErrorMessage(err)),
   });
 
+  const toggleMFARequiredMutation = useMutation({
+    mutationFn: (mfaRequired: boolean) =>
+      usersApi.update(id, {
+        name: user?.name || "",
+        username: user?.username || "",
+        email: user?.email || "",
+        emailVerified: user?.emailVerified ?? false,
+        phone: user?.phone || "",
+        avatarUrl: user?.avatarUrl || "",
+        mfaRequired,
+      }),
+    onSuccess: async (_d, mfaRequired) => {
+      toast.success(mfaRequired ? "已强制该用户启用 MFA" : "已取消强制 MFA");
+      await qc.invalidateQueries({ queryKey: ["users", id] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const deleteMFAFactorMutation = useMutation({
+    mutationFn: (factorId: string) => usersApi.deleteMFAFactor(id, factorId),
+    onSuccess: async () => {
+      toast.success("MFA 因素已移除");
+      await qc.invalidateQueries({ queryKey: ["users", id, "mfa"] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const resetMFAMutation = useMutation({
+    mutationFn: () => usersApi.resetMFA(id),
+    onSuccess: async () => {
+      toast.success("已重置该用户全部 MFA 与可信设备");
+      setResetMFAOpen(false);
+      await qc.invalidateQueries({ queryKey: ["users", id, "mfa"] });
+      await qc.invalidateQueries({ queryKey: ["users", id, "trusted-devices"] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const revokeDeviceMutation = useMutation({
+    mutationFn: (deviceId: string) =>
+      usersApi.revokeTrustedDevice(id, deviceId),
+    onSuccess: async () => {
+      toast.success("可信设备已移除");
+      await qc.invalidateQueries({ queryKey: ["users", id, "trusted-devices"] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const revokeAllDevicesMutation = useMutation({
+    mutationFn: () => usersApi.revokeAllTrustedDevices(id),
+    onSuccess: async () => {
+      toast.success("已清空全部可信设备");
+      await qc.invalidateQueries({ queryKey: ["users", id, "trusted-devices"] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const revokeSessionMutation = useMutation({
+    mutationFn: (sessionId: string) => usersApi.revokeSession(id, sessionId),
+    onSuccess: async () => {
+      toast.success("会话已踢下线");
+      await qc.invalidateQueries({ queryKey: ["users", id, "sessions"] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
+  const revokeAllSessionsMutation = useMutation({
+    mutationFn: () => usersApi.revokeAllSessions(id),
+    onSuccess: async () => {
+      toast.success("已踢下线全部会话");
+      setRevokeAllOpen(false);
+      await qc.invalidateQueries({ queryKey: ["users", id, "sessions"] });
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+
   if (isLoading || !user) {
     return (
       <div className="py-16 flex justify-center">
@@ -284,6 +419,19 @@ export function UserDetailPage() {
         />
       </div>
 
+      <SegmentedTabs
+        items={[
+          { key: "settings", label: "基本设置" },
+          { key: "mfa", label: "MFA 与设备" },
+          { key: "sessions", label: "活跃会话" },
+          { key: "logs", label: "用户日志" },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
+
+      {activeTab === "settings" && (
+        <>
       {/* Basic profile */}
       <Form {...profileForm}>
         <form
@@ -519,6 +667,333 @@ export function UserDetailPage() {
           )}
         </div>
       </div>
+        </>
+      )}
+
+      {activeTab === "mfa" && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold">多因素认证（MFA）</h2>
+                  <StatusBadge tone="neutral">
+                    备用恢复码剩余：{mfaData?.unusedBackupCodes ?? 0}
+                  </StatusBadge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  管理该用户已绑定的 TOTP 认证器与 Passkey 通行密钥。
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    强制启用 MFA
+                  </span>
+                  <Switch
+                    checked={user.mfaRequired}
+                    disabled={toggleMFARequiredMutation.isPending}
+                    onCheckedChange={(v) => toggleMFARequiredMutation.mutate(v)}
+                  />
+                </div>
+                {(mfaData?.items?.length ?? 0) > 0 && (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="rounded-xl"
+                    onClick={() => setResetMFAOpen(true)}
+                  >
+                    重置全部 MFA
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {mfaLoading ? (
+              <div className="py-8 flex justify-center">
+                <InlineLoading text="正在加载 MFA 因素..." />
+              </div>
+            ) : (mfaData?.items ?? []).length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                该用户尚未绑定任何 MFA 验证因素。
+              </p>
+            ) : (
+              <div className="divide-y divide-border/40">
+                {(mfaData?.items ?? []).map((f) => (
+                  <div
+                    key={f.id}
+                    className="py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold">{f.name}</span>
+                        <StatusBadge tone="neutral">
+                          {f.factorType.toUpperCase()}
+                        </StatusBadge>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground tabular-nums">
+                        绑定时间：{formatDateTime(f.createdAt)}
+                        {f.lastUsedAt
+                          ? ` · 最近使用：${formatDateTime(f.lastUsedAt)}`
+                          : ""}
+                      </div>
+                    </div>
+                    <ActionIconButton
+                      label="移除"
+                      onClick={() => deleteMFAFactorMutation.mutate(f.id)}
+                    >
+                      <TrashBin2BoldDuotone
+                        size={16}
+                        className="text-rose-500!"
+                      />
+                    </ActionIconButton>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold">可信设备</h2>
+                <p className="text-xs text-muted-foreground">
+                  在有效期内可免除重复二次验证的浏览器设备。
+                </p>
+              </div>
+              {trustedDevices.length > 0 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-xl text-rose-600 dark:text-rose-400"
+                  disabled={revokeAllDevicesMutation.isPending}
+                  onClick={() => revokeAllDevicesMutation.mutate()}
+                >
+                  清空全部设备
+                </Button>
+              )}
+            </div>
+
+            {devicesLoading ? (
+              <div className="py-8 flex justify-center">
+                <InlineLoading text="正在加载可信设备..." />
+              </div>
+            ) : trustedDevices.length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                暂无有效可信设备。
+              </p>
+            ) : (
+              <div className="divide-y divide-border/40">
+                {trustedDevices.map((dev) => (
+                  <div
+                    key={dev.id}
+                    className="py-3 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-xs font-semibold">
+                        {dev.deviceName || "可信浏览器"}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        IP: {dev.ipAddress || "-"}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground tabular-nums">
+                        最近使用：{formatDateTime(dev.lastUsedAt)} · 过期时间：
+                        {formatDateTime(dev.expiresAt)}
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="rounded-xl text-rose-600 dark:text-rose-400"
+                      disabled={revokeDeviceMutation.isPending}
+                      onClick={() => revokeDeviceMutation.mutate(dev.id)}
+                    >
+                      移除
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "sessions" && (
+        <div className="rounded-2xl bg-card border border-border/50 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold">活跃 SSO 会话</h2>
+              <p className="text-xs text-muted-foreground">
+                踢下线后将同步吊销该会话关联的 OIDC 令牌。
+              </p>
+            </div>
+            {sessions.length > 0 && (
+              <Button
+                variant="destructive"
+                size="sm"
+                className="rounded-xl"
+                onClick={() => setRevokeAllOpen(true)}
+              >
+                全部踢下线
+              </Button>
+            )}
+          </div>
+
+          {sessionsLoading ? (
+            <div className="py-10 flex justify-center">
+              <InlineLoading text="正在加载活跃会话..." />
+            </div>
+          ) : sessions.length === 0 ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">
+              当前没有活跃的登录会话。
+            </p>
+          ) : (
+            <div className="divide-y divide-border/40">
+              {sessions.map((sess) => (
+                <div
+                  key={sess.id}
+                  className="py-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold">
+                        {summarizeUserAgent(sess.userAgent)}
+                      </span>
+                      {sess.amr.map((method) => (
+                        <StatusBadge key={method} tone="neutral">
+                          {method}
+                        </StatusBadge>
+                      ))}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground font-mono">
+                      IP: {sess.ipAddress || "-"} · ID: {sess.id}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      最近活跃：{formatDateTime(sess.lastActiveAt)} · 过期时间：
+                      {formatDateTime(sess.expiresAt)}
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="rounded-xl text-rose-600 dark:text-rose-400"
+                    disabled={revokeSessionMutation.isPending}
+                    onClick={() => revokeSessionMutation.mutate(sess.id)}
+                  >
+                    踢下线
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "logs" && (
+        <div className="rounded-2xl bg-card border border-border/50 overflow-hidden">
+          {logsLoading ? (
+            <div className="py-10 flex justify-center">
+              <InlineLoading text="正在加载用户日志..." />
+            </div>
+          ) : (userLogsData?.items ?? []).length === 0 ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">
+              暂无该用户的审计日志。
+            </p>
+          ) : (
+            <div className="divide-y divide-border/40">
+              {(userLogsData?.items ?? []).map((log) => (
+                <div
+                  key={log.id}
+                  className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold truncate">
+                        {log.eventKey}
+                      </span>
+                      <StatusBadge
+                        tone={log.result === "success" ? "emerald" : "rose"}
+                      >
+                        {log.result === "success" ? "成功" : "失败"}
+                      </StatusBadge>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      IP: {log.ipAddress || "-"} ·{" "}
+                      {formatDateTime(log.createdAt)}
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2.5 rounded-lg text-xs"
+                    onClick={() => setSelectedLog(log)}
+                  >
+                    查看
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <Dialog
+        open={Boolean(selectedLog)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedLog(null);
+        }}
+      >
+        <BaseDialog
+          title={selectedLog?.eventKey || "日志详情"}
+          description={
+            selectedLog ? formatDateTime(selectedLog.createdAt) : undefined
+          }
+          footer={
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-xl"
+              onClick={() => setSelectedLog(null)}
+            >
+              关闭
+            </Button>
+          }
+        >
+          {selectedLog && (
+            <pre className="rounded-xl bg-muted/40 p-3.5 text-xs font-mono overflow-x-auto max-h-64">
+              <code>{JSON.stringify(selectedLog.payload, null, 2)}</code>
+            </pre>
+          )}
+        </BaseDialog>
+      </Dialog>
+
+      <ConfirmDialog
+        open={resetMFAOpen}
+        onOpenChange={setResetMFAOpen}
+        title="重置全部 MFA"
+        message="确认删除该用户所有 MFA 因素、备用恢复码及可信设备？"
+        confirmText="确认重置"
+        variant="destructive"
+        onClickYes={async () => {
+          await resetMFAMutation.mutateAsync();
+        }}
+      >
+        <span className="hidden" />
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={revokeAllOpen}
+        onOpenChange={setRevokeAllOpen}
+        title="踢下线全部会话"
+        message="确认踢下线该用户的所有活跃会话？所有关联的 OIDC 令牌将立即失效。"
+        confirmText="全部踢下线"
+        variant="destructive"
+        onClickYes={async () => {
+          await revokeAllSessionsMutation.mutateAsync();
+        }}
+      >
+        <span className="hidden" />
+      </ConfirmDialog>
 
       <Dialog
         open={pwDialogOpen}

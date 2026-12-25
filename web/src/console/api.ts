@@ -93,6 +93,60 @@ export interface UserView {
   updatedAt: string;
 }
 
+export interface UserSessionView {
+  id: string;
+  userId: string;
+  authTime: string;
+  amr: string[];
+  userAgent: string;
+  ipAddress: string;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+}
+
+export interface SystemMeta {
+  issuer: string;
+  endpoint: string;
+  adminEndpoint: string;
+  managementApiIndicator: string;
+}
+
+export interface DailyActivePoint {
+  date: string;
+  count: number;
+}
+
+export interface DashboardOverview {
+  date: string;
+  totalUsers: number;
+  newUsersToday: number;
+  newUsersTodayDelta: number;
+  newUsersLast7Days: number;
+  newUsersLast7DaysDelta: number;
+  dau: number;
+  dauDelta: number;
+  wau: number;
+  wauDelta: number;
+  mau: number;
+  mauDelta: number;
+  dauSeries: DailyActivePoint[];
+}
+
+export interface AuditLogView {
+  id: string;
+  eventKey: string;
+  result: "success" | "failed";
+  actorType: "user" | "admin" | "system" | "m2m";
+  actorId: string;
+  userId?: string;
+  applicationId?: string;
+  ipAddress: string;
+  userAgent: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface UserIdentity {
   id: string;
   userId: string;
@@ -171,7 +225,15 @@ export interface SignInExperience {
   autoLinkByVerifiedEmail: boolean;
   requireMissingSignUpIdentifier: boolean;
   passwordSignIn: boolean;
+  emailCodeSignIn: boolean;
+  emailSignUp: boolean;
+  forgotPasswordEnabled: boolean;
   usernameSignUp: boolean;
+  collectProfileEnabled: boolean;
+  collectProfileFields: string[];
+  usernameMinLength: number;
+  usernameMaxLength: number;
+  unknownSessionRedirectUrl: string;
   termsOfUseUrl: string;
   privacyPolicyUrl: string;
   supportEmail: string;
@@ -199,11 +261,57 @@ export interface SecurityPolicy {
     rejectRepetition: boolean;
     rejectSequential: boolean;
     rejectUserInfo: boolean;
+    checkBreached: boolean;
     bannedWords: string[];
+  };
+  blocklist: {
+    blockedEmails: string[];
+    blockedDomains: string[];
+    rejectDisposableEmail: boolean;
+    normalizeGmailAliases: boolean;
+  };
+  captcha: {
+    enabled: boolean;
+    provider: "" | "turnstile" | "cap";
+    siteKey: string;
+    secretKey?: string;
+    endpoint?: string;
   };
   maxFailedAttempts: number;
   maxIdentifierFailures: number;
   lockoutDurationMinutes: number;
+  verificationCodeTtlMinutes: number;
+  verificationCodeMaxAttempts: number;
+}
+
+export interface MFAPolicy {
+  policy: "optional" | "user_controlled" | "mandatory";
+  totpEnabled: boolean;
+  webAuthnEnabled: boolean;
+  emailEnabled: boolean;
+  backupCodesEnabled: boolean;
+  trustedDeviceEnabled: boolean;
+  trustedDeviceTtlDays: number;
+}
+
+export interface MFAFactorView {
+  id: string;
+  userId: string;
+  factorType: "totp" | "webauthn" | "email";
+  name: string;
+  lastUsedAt?: string;
+  createdAt: string;
+}
+
+export interface TrustedDeviceView {
+  id: string;
+  userId: string;
+  deviceName: string;
+  userAgent: string;
+  ipAddress: string;
+  lastUsedAt: string;
+  expiresAt: string;
+  createdAt: string;
 }
 
 export interface SigningKeyMetadata {
@@ -390,6 +498,45 @@ export const usersApi = {
   },
   deleteIdentity: async (id: string, identityId: string): Promise<void> => {
     await http.delete(`/api/v1/users/${id}/identities/${identityId}`);
+  },
+  listSessions: async (id: string): Promise<UserSessionView[]> => {
+    const { data } = await http.get<{ items: UserSessionView[] }>(
+      `/api/v1/users/${id}/sessions`,
+    );
+    return data.items;
+  },
+  revokeSession: async (id: string, sessionId: string): Promise<void> => {
+    await http.delete(`/api/v1/users/${id}/sessions/${sessionId}`);
+  },
+  revokeAllSessions: async (id: string): Promise<void> => {
+    await http.delete(`/api/v1/users/${id}/sessions`);
+  },
+  listMFAFactors: async (
+    id: string,
+  ): Promise<{ items: MFAFactorView[]; unusedBackupCodes: number }> => {
+    const { data } = await http.get<{
+      items: MFAFactorView[];
+      unusedBackupCodes: number;
+    }>(`/api/v1/users/${id}/mfa-factors`);
+    return data;
+  },
+  deleteMFAFactor: async (id: string, factorId: string): Promise<void> => {
+    await http.delete(`/api/v1/users/${id}/mfa-factors/${factorId}`);
+  },
+  resetMFA: async (id: string): Promise<void> => {
+    await http.delete(`/api/v1/users/${id}/mfa-factors`);
+  },
+  listTrustedDevices: async (id: string): Promise<TrustedDeviceView[]> => {
+    const { data } = await http.get<{ items: TrustedDeviceView[] }>(
+      `/api/v1/users/${id}/trusted-devices`,
+    );
+    return data.items;
+  },
+  revokeTrustedDevice: async (id: string, deviceId: string): Promise<void> => {
+    await http.delete(`/api/v1/users/${id}/trusted-devices/${deviceId}`);
+  },
+  revokeAllTrustedDevices: async (id: string): Promise<void> => {
+    await http.delete(`/api/v1/users/${id}/trusted-devices`);
   },
 };
 
@@ -581,6 +728,17 @@ export const settingsApi = {
     );
     return data;
   },
+  getMFA: async (): Promise<MFAPolicy> => {
+    const { data } = await http.get<MFAPolicy>("/api/v1/settings/mfa");
+    return data;
+  },
+  saveMFA: async (payload: MFAPolicy): Promise<MFAPolicy> => {
+    const { data } = await http.put<MFAPolicy>(
+      "/api/v1/settings/mfa",
+      payload,
+    );
+    return data;
+  },
   listSigningKeys: async (): Promise<SigningKeyMetadata[]> => {
     const { data } = await http.get<{ items: SigningKeyMetadata[] }>(
       "/api/v1/signing-keys",
@@ -617,5 +775,51 @@ export const settingsApi = {
   },
   setAdminEnabled: async (id: string, enabled: boolean): Promise<void> => {
     await http.put(`/api/v1/admins/${id}/enabled`, { enabled });
+  },
+};
+
+export const metaApi = {
+  get: async (): Promise<SystemMeta> => {
+    const { data } = await http.get<SystemMeta>("/api/v1/meta");
+    return data;
+  },
+};
+
+export const dashboardApi = {
+  getOverview: async (date?: string): Promise<DashboardOverview> => {
+    const { data } = await http.get<DashboardOverview>("/api/v1/dashboard", {
+      params: date ? { date } : undefined,
+    });
+    return data;
+  },
+};
+
+export const auditLogsApi = {
+  list: async (params: {
+    eventKey?: string;
+    result?: string;
+    userId?: string;
+    applicationId?: string;
+    since?: string;
+    until?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{
+    items: AuditLogView[];
+    total: number;
+    limit: number;
+    offset: number;
+  }> => {
+    const { data } = await http.get<{
+      items: AuditLogView[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>("/api/v1/audit-logs", { params });
+    return data;
+  },
+  get: async (id: string): Promise<AuditLogView> => {
+    const { data } = await http.get<AuditLogView>(`/api/v1/audit-logs/${id}`);
+    return data;
   },
 };

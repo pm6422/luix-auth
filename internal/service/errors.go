@@ -18,4 +18,10 @@ var (
 	ErrInvalidInput = errors.New("service: invalid input")
 	// ErrSignUpDisabled indicates public self-registration is disabled.
 	ErrSignUpDisabled = errors.New("service: public sign-up disabled")
+	// ErrRateLimited indicates the caller exceeded the allowed request rate.
+	ErrRateLimited = errors.New("service: rate limited")
+	// ErrInvalidVerificationCode indicates a verification code is missing, wrong, expired, or exhausted.
+	ErrInvalidVerificationCode = errors.New("service: invalid or expired verification code")
+	// ErrEmailConnectorMissing indicates no enabled SMTP email connector is configured.
+	ErrEmailConnectorMissing = errors.New("service: no enabled email connector configured")
 )

@@ -92,5 +92,10 @@ UPDATE oidc_tokens
 SET revoked_at = now()
 WHERE session_id = $1 AND revoked_at IS NULL;
 
+-- name: RevokeOIDCTokensByUserID :execrows
+UPDATE oidc_tokens
+SET revoked_at = now()
+WHERE user_id = $1 AND revoked_at IS NULL;
+
 -- name: DeleteExpiredOIDCTokens :execrows
 DELETE FROM oidc_tokens WHERE expires_at < now();

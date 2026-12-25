@@ -115,6 +115,11 @@ RETURNING *;
 -- name: GetUserSessionByID :one
 SELECT * FROM user_sessions WHERE id = $1;
 
+-- name: ListActiveUserSessionsByUserID :many
+SELECT * FROM user_sessions
+WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+ORDER BY last_active_at DESC;
+
 -- name: TouchUserSession :exec
 UPDATE user_sessions
 SET last_active_at = now()
@@ -124,6 +129,11 @@ WHERE id = $1 AND revoked_at IS NULL;
 UPDATE user_sessions
 SET revoked_at = now()
 WHERE id = $1 AND revoked_at IS NULL;
+
+-- name: RevokeUserSessionForUser :execrows
+UPDATE user_sessions
+SET revoked_at = now()
+WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL;
 
 -- name: RevokeAllUserSessions :exec
 UPDATE user_sessions

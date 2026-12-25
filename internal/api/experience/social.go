@@ -37,10 +37,23 @@ type experienceConfigResponse struct {
 	FaviconURL        string                          `json:"faviconUrl"`
 	DarkFaviconURL    string                          `json:"darkFaviconUrl"`
 	DarkModeEnabled   bool                            `json:"darkModeEnabled"`
-	AllowPublicSignUp bool                            `json:"allowPublicSignUp"`
-	PasswordSignIn    bool                            `json:"passwordSignIn"`
-	UsernameSignUp    bool                            `json:"usernameSignUp"`
-	TermsOfUseURL     string                          `json:"termsOfUseUrl"`
+	AllowPublicSignUp         bool                            `json:"allowPublicSignUp"`
+	PasswordSignIn            bool                            `json:"passwordSignIn"`
+	EmailConnectorEnabled     bool                            `json:"emailConnectorEnabled"`
+	EmailCodeSignIn           bool                            `json:"emailCodeSignIn"`
+	EmailSignUp               bool                            `json:"emailSignUp"`
+	ForgotPasswordEnabled     bool                            `json:"forgotPasswordEnabled"`
+	UsernameSignUp            bool                            `json:"usernameSignUp"`
+	CollectProfileEnabled     bool                            `json:"collectProfileEnabled"`
+	CollectProfileFields      []string                        `json:"collectProfileFields"`
+	UsernameMinLength         int                             `json:"usernameMinLength"`
+	UsernameMaxLength         int                             `json:"usernameMaxLength"`
+	UnknownSessionRedirectURL string                          `json:"unknownSessionRedirectUrl"`
+	CaptchaEnabled            bool                            `json:"captchaEnabled"`
+	CaptchaProvider           string                          `json:"captchaProvider,omitempty"`
+	CaptchaSiteKey            string                          `json:"captchaSiteKey,omitempty"`
+	CaptchaEndpoint           string                          `json:"captchaEndpoint,omitempty"`
+	TermsOfUseURL             string                          `json:"termsOfUseUrl"`
 	PrivacyPolicyURL  string                          `json:"privacyPolicyUrl"`
 	SupportEmail      string                          `json:"supportEmail"`
 	SupportWebsiteURL string                          `json:"supportWebsiteUrl"`
@@ -60,25 +73,42 @@ func (h *Handler) HandleExperienceConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	emailEnabled := h.verification != nil && h.verification.HasEmailConnector(r.Context())
 	resp := experienceConfigResponse{
-		SiteName:          sie.SiteName,
-		BrandColorLight:   sie.BrandColorLight,
-		BrandColorDark:    sie.BrandColorDark,
-		LogoURL:           sie.LogoURL,
-		DarkLogoURL:       sie.DarkLogoURL,
-		FaviconURL:        sie.FaviconURL,
-		DarkFaviconURL:    sie.DarkFaviconURL,
-		DarkModeEnabled:   sie.DarkModeEnabled,
-		AllowPublicSignUp: sie.AllowPublicSignUp,
-		PasswordSignIn:    sie.PasswordSignIn,
-		UsernameSignUp:    sie.UsernameSignUp,
-		TermsOfUseURL:     sie.TermsOfUseURL,
-		PrivacyPolicyURL:  sie.PrivacyPolicyURL,
-		SupportEmail:      sie.SupportEmail,
-		SupportWebsiteURL: sie.SupportWebsiteURL,
-		DefaultLocale:     sie.DefaultLocale,
-		AutoDetectLocale:  sie.AutoDetectLocale,
-		SocialConnectors:  []service.SocialConnectorPublic{},
+		SiteName:                  sie.SiteName,
+		BrandColorLight:           sie.BrandColorLight,
+		BrandColorDark:            sie.BrandColorDark,
+		LogoURL:                   sie.LogoURL,
+		DarkLogoURL:               sie.DarkLogoURL,
+		FaviconURL:                sie.FaviconURL,
+		DarkFaviconURL:            sie.DarkFaviconURL,
+		DarkModeEnabled:           sie.DarkModeEnabled,
+		AllowPublicSignUp:         sie.AllowPublicSignUp,
+		PasswordSignIn:            sie.PasswordSignIn,
+		EmailConnectorEnabled:     emailEnabled,
+		EmailCodeSignIn:           sie.EmailCodeSignIn && emailEnabled,
+		EmailSignUp:               sie.EmailSignUp && emailEnabled,
+		ForgotPasswordEnabled:     sie.ForgotPasswordEnabled && emailEnabled,
+		UsernameSignUp:            sie.UsernameSignUp,
+		CollectProfileEnabled:     sie.CollectProfileEnabled,
+		CollectProfileFields:      sie.CollectProfileFields,
+		UsernameMinLength:         sie.UsernameMinLength,
+		UsernameMaxLength:         sie.UsernameMaxLength,
+		UnknownSessionRedirectURL: sie.UnknownSessionRedirectURL,
+		TermsOfUseURL:             sie.TermsOfUseURL,
+		PrivacyPolicyURL:          sie.PrivacyPolicyURL,
+		SupportEmail:              sie.SupportEmail,
+		SupportWebsiteURL:         sie.SupportWebsiteURL,
+		DefaultLocale:             sie.DefaultLocale,
+		AutoDetectLocale:          sie.AutoDetectLocale,
+		SocialConnectors:          []service.SocialConnectorPublic{},
+	}
+
+	if secPolicy, sErr := h.settings.GetSecurityPolicy(r.Context()); sErr == nil && secPolicy.Captcha.Enabled && secPolicy.Captcha.Provider != "" {
+		resp.CaptchaEnabled = true
+		resp.CaptchaProvider = secPolicy.Captcha.Provider
+		resp.CaptchaSiteKey = secPolicy.Captcha.SiteKey
+		resp.CaptchaEndpoint = secPolicy.Captcha.Endpoint
 	}
 
 	if h.connectors != nil {
@@ -250,23 +280,39 @@ func (h *Handler) HandleSocialCallback(w http.ResponseWriter, r *http.Request) {
 
 	extUser, err := provider.Exchange(r.Context(), code, payload.RedirectURI, payload.CodeVerifier)
 	if err != nil {
+		h.recordAudit(r, service.AuditEntry{
+			EventKey:      service.AuditEventSignInSocial,
+			Result:        service.AuditResultFailed,
+			ApplicationID: ar.Row().ApplicationID,
+			Payload:       map[string]any{"connector": conn.Slug, "reason": "exchange_failed"},
+		})
 		redirectSignInError(w, r, ar.GetID(), "social_exchange_failed")
 		return
 	}
 
 	appID := ar.Row().ApplicationID
-	user, _, err := h.connectors.ResolveSocialLogin(r.Context(), conn, extUser, appID)
+	user, isNew, err := h.connectors.ResolveSocialLogin(r.Context(), conn, extUser, appID)
 	if err != nil {
+		reason := "social_login_failed"
 		switch {
 		case errors.Is(err, service.ErrConflict):
+			reason = "email_link_rejected"
 			redirectSignInError(w, r, ar.GetID(), "email_link_rejected")
 		case errors.Is(err, service.ErrAccountDisabled):
+			reason = "account_disabled"
 			redirectSignInError(w, r, ar.GetID(), "account_disabled")
 		case errors.Is(err, service.ErrSignUpDisabled):
+			reason = "sign_up_disabled"
 			redirectSignInError(w, r, ar.GetID(), "sign_up_disabled")
 		default:
 			redirectSignInError(w, r, ar.GetID(), "social_login_failed")
 		}
+		h.recordAudit(r, service.AuditEntry{
+			EventKey:      service.AuditEventSignInSocial,
+			Result:        service.AuditResultFailed,
+			ApplicationID: appID,
+			Payload:       map[string]any{"connector": conn.Slug, "reason": reason},
+		})
 		return
 	}
 
@@ -281,15 +327,37 @@ func (h *Handler) HandleSocialCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !allowed {
+		h.recordAudit(r, service.AuditEntry{
+			EventKey:      service.AuditEventAccessDenied,
+			Result:        service.AuditResultFailed,
+			ActorID:       user.ID,
+			UserID:        user.ID,
+			ApplicationID: app.ID,
+			Payload:       map[string]any{"stage": "social_sign_in", "connector": conn.Slug},
+		})
 		http.Redirect(w, r, "/access-denied?app="+url.QueryEscape(app.Name), http.StatusFound)
 		return
 	}
 
-	redirectTo, err := h.establishSessionAndComplete(w, r, ar, user.ID, []string{"social:" + conn.Slug}, auth.ClientIP(r, h.trustProxy))
+	ip := auth.ClientIP(r, h.trustProxy)
+	redirectTo, err := h.establishSessionAndComplete(w, r, ar, user.ID, []string{"social:" + conn.Slug}, ip)
 	if err != nil {
 		http.Error(w, "failed to establish SSO session", http.StatusInternalServerError)
 		return
 	}
+	eventKey := service.AuditEventSignInSocial
+	if isNew {
+		eventKey = service.AuditEventRegisterSocial
+	}
+	h.recordAudit(r, service.AuditEntry{
+		EventKey:      eventKey,
+		Result:        service.AuditResultSuccess,
+		ActorID:       user.ID,
+		UserID:        user.ID,
+		ApplicationID: app.ID,
+		IPAddress:     ip,
+		Payload:       map[string]any{"connector": conn.Slug},
+	})
 	http.Redirect(w, r, redirectTo, http.StatusFound)
 }
 

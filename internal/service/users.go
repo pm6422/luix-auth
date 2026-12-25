@@ -406,6 +406,59 @@ func (s *UserService) DeleteIdentity(ctx context.Context, userID, identityID str
 	return nil
 }
 
+// FindByEmail returns a user matching the case-insensitive email address, or ErrNotFound.
+func (s *UserService) FindByEmail(ctx context.Context, email string) (*db.User, error) {
+	trimmed := strings.TrimSpace(email)
+	if trimmed == "" {
+		return nil, ErrNotFound
+	}
+	row, err := s.queries.GetUserByEmail(ctx, trimmed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("service: find user by email: %w", err)
+	}
+	return &row, nil
+}
+
+// CompleteProfile fills in missing name/username fields collected after initial authentication.
+func (s *UserService) CompleteProfile(ctx context.Context, userID, name, username string) (*db.User, error) {
+	existing, err := s.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	nextName := existing.Name
+	if trimmed := strings.TrimSpace(name); trimmed != "" {
+		nextName = trimmed
+	}
+	nextUsername := existing.Username
+	if trimmed := strings.TrimSpace(username); trimmed != "" {
+		nextUsername = &trimmed
+	}
+	row, err := s.queries.UpdateUser(ctx, db.UpdateUserParams{
+		ID:            existing.ID,
+		Username:      nextUsername,
+		Email:         existing.Email,
+		EmailVerified: existing.EmailVerified,
+		Phone:         existing.Phone,
+		PhoneVerified: existing.PhoneVerified,
+		Name:          nextName,
+		AvatarUrl:     existing.AvatarUrl,
+		MfaRequired:   existing.MfaRequired,
+		Profile:       existing.Profile,
+		CustomData:    existing.CustomData,
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrConflict
+		}
+		return nil, fmt.Errorf("service: complete profile %s: %w", userID, err)
+	}
+	return &row, nil
+}
+
 func (s *UserService) isLocked(ctx context.Context, key string) (bool, error) {
 	row, err := s.queries.GetLoginLockout(ctx, key)
 	if err != nil {
