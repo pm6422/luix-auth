@@ -14,14 +14,20 @@
 | **后端语言与 OIDC 协议底座** | **Go + `github.com/zitadel/oidc/v3`** | Apache-2.0 协议、OpenID Certified；协议状态机交给成熟库，业务层专注模型、管理后台与登录体验 |
 | **资源占用目标** | **常驻内存 15 ~ 50 MB RSS** | 替代现网 Logto（Node.js，约 180 ~ 300 MB，容器限额 `384m`）；密码哈希注意控制内存参数（如 Argon2id 16 ~ 32 MB 或 bcrypt），签名优先 `ES384` / `ES256` |
 | **代码与注释要求** | 清晰完整的注释 | 严格编写 GoDoc 注释（包、结构体、接口、方法职责）以及关键 OIDC 协议细节与安全校验的行内注释 |
+| **功能范围与 5 期规划** | 已确认（砍掉 8 项冷门/商业化项，其余全复刻） | 按 Phase 1 ~ Phase 5 分阶段推进；**Phase 1 交付即可完整平替现网 Logto（含 M2M）** |
+| **默认 OIDC 签名算法** | **`ES384`** | 已核对 `luix-spring-boot` 默认 `idTokenDecoderFactory` 固定为 `ES384`，`sky-trading` Resource Server 同时支持 `ES384` / `RS256` 及 `typ: at+jwt` / `JWT` |
+| **数据库选型** | **PostgreSQL 18** | 复用 `luix-infra` 共享实例，独立建库（如 `luix_passport`），使用 `pgx/v5 + goose + sqlc`，与 `luix-scheduler` 一致 |
+| **端口与域名形态** | **兼容 Logto 双端口双域名** | `3001` 对外（`/oidc/*` + 登录体验页 + 社交回调，对应 `passport.luixtech.com`），`3002` 管理后台（Console UI + Management API，对应 `passport-admin.luixtech.com`），原位替换 `luix-infra` 的 `logto` 容器 |
+| **前端架构与打包方式** | **React + Vite + `@luixtech/ui`** | 遵循 Luix Monochrome-First 与 Solar Icons 规范；登录体验页与管理控制台同仓构建，经 `go:embed` 内嵌单二进制 / 单容器发布 |
+| **旧 Logto 数据迁移** | **内置一次性只读迁移工具** | 如 `luix-passport migrate-logto`，直连现有 Logto PostgreSQL 库只读迁移，支持 `--dry-run` 预演与幂等执行 |
 
-### 1.2 待定决策（待逐项讨论确认）
+### 1.2 选型核对清单（已全部敲定）
 
-- [ ] **功能范围与分期**：下文 18 项菜单各自「保留 / 简化 / 砍掉」及所属期数
-- [ ] **数据库选型**：PostgreSQL 18（复用 `luix-infra` 共享实例，`pgx/v5 + goose + sqlc`） vs SQLite（`modernc.org/sqlite`） vs 双驱动
-- [ ] **端口与域名形态**：兼容 Logto 双端口/双域名（`3001` 对外 `/oidc` + 登录页、`3002` 管理后台） vs 单端口按路径分流（如 `/console`）
-- [ ] **前端架构与打包方式**：React + Vite + `@luixtech/ui`（`go:embed` 嵌入单二进制发布） vs 登录页与控制台分离
-- [ ] **现网 Logto 数据迁移**：切换时直接新建配置 vs 编写一次性数据迁移脚本
+- [x] **功能范围与分期**：已拍板砍掉 8 项冷门功能，其余全部按 5 期规划推进（M2M & API 资源已提进 Phase 1）
+- [x] **数据库选型**：PostgreSQL 18（`pgx/v5 + goose + sqlc`）
+- [x] **端口与域名形态**：双端口双域名（`3001` / `3002`）
+- [x] **前端架构与打包方式**：React + Vite + `@luixtech/ui` + `go:embed` 单二进制发布
+- [x] **现网 Logto 数据迁移**：直连 Logto PG 库做一次性只读迁移
 
 ---
 
@@ -38,7 +44,7 @@
 | 传统网页应用（Traditional Web） | `oauth2-proxy`（Adminer） | Traditional Web 机密客户端 + **PKCE (`S256`)**、`openid email profile` |
 | 传统网页应用（Traditional Web） | `dozzle` | Logto 特色 **`roles` scope** → 在 Token / UserInfo 返回 `roles` 数组声明（例如 `dozzle_all`） |
 | 传统网页应用（Traditional Web） | `cloudflare-access`、`arcane`、`openlist`、`alist`、`passport-client` | 标准 OIDC Traditional Web 接入（切换时需核对各自回调地址与 scope） |
-| 机器对机器（M2M） | `M2M` | `client_credentials` 模式；已绑定内置 `Logto Management API access` 角色（权限 scope `all`，用于调用 Management API） |
+| 机器对机器（M2M） | `M2M` | **现网在用**：`luix-scheduler` 通过 `OAUTH2_CLIENT_CREDENTIALS`（`Authorization: Basic` + `grant_type=client_credentials` + `resource` + `scope`）向 `/oidc/token` 换取 RFC 9068 `at+jwt`（`ES384`）令牌调用 `sky-trading` 等后端服务；同时已绑定内置 `Logto Management API access` 角色（scope `all`） |
 | 前端 SPA 测试客户端 | `@logto/react` / 标准 OIDC SPA | Public Client（无 `client_secret`）+ PKCE + CORS 跨域白名单 |
 
 ### 2.2 现网实际已启用的关键特性（截图实测）
@@ -50,6 +56,7 @@
 - **全局刷新令牌默认值参考**：`skytrading` 已开启「轮换刷新令牌」（时效超过 70% 或满足条件时轮换），有效期默认 **14 天**
 - **ID Token 额外声明开关**：现网在「自定义 JWT → 用户 ID 令牌」中已勾选 `roles`（以及 `organizations`、`organization_roles`）
 - **OIDC 会话与密钥配置**：全局 SSO 会话最大 TTL 默认 **14 天**；OIDC 私钥算法为 **EC**
+- **默认验签与 Token 类型**：`sky-trading`（`luix-spring-boot`）默认 ID Token 解码算法为 `ES384`，JWT Resource Server 校验同时接受 RFC 9068 `typ: at+jwt` 与标准 `JWT`（以及空 `typ`）
 
 ### 需兼容的 Logto OIDC 端点路径（挂载于 `/oidc`）
 
@@ -72,24 +79,24 @@
 
 | 编号 | 分组 | 功能模块 | 决策（保留/简化/砍掉） | 计划分期 | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 顶部总览 | 开始上手（Get started） | 待确认 | 待定 | 待补充截图或讨论 |
-| 2 | 顶部总览 | 仪表盘（Dashboard） | 待确认 | 待定 | （已按截图录入详情）总用户、新增、DAU 折线图、WAU/MAU |
-| 3 | 身份验证 | 全部应用（Applications） | 待确认 | 待定 | （已按截图录入详情）现网硬依赖：12 个应用 + 应用级品牌化/访问控制规则 |
-| 4 | 身份验证 | 登录与账户（Sign-in & account） | 待确认 | 待定 | （已按截图录入详情，收集用户资料 Tab 待补）原生白标无 Powered by Logto |
-| 5 | 身份验证 | 多因素认证（MFA） | 待确认 | 待定 | （已按截图录入详情）含 5 类因素、备份码、可信设备 |
-| 6 | 身份验证 | 连接器（Connectors） | 待确认 | 待定 | （已按截图录入详情）现网已用：SMTP + Google |
-| 7 | 身份验证 | 企业SSO（Enterprise SSO） | 待确认 | 待定 | （已按截图录入详情）Entra ID / Google Workspace / Okta / 自定义 OIDC & SAML |
-| 8 | 身份验证 | 安全（Security） | 待确认 | 待定 | （已按截图录入全部 4 个 Tab 详情）密码策略、验证码、阻止列表、常规锁定 |
-| 9 | 授权 | API 资源（API resources） | 待确认 | 待定 | （已按截图录入详情）现网仅使用内置 Management API |
-| 10 | 授权 | 角色（Roles） | 待确认 | 待定 | （已按截图录入详情）现网共 2 个角色：`Management API access`（M2M）、`dozzle_all`（用户） |
-| 11 | 授权 | 组织模板（Organization templates） | 待确认 | 待定 | （已按截图录入详情）现网为空（未使用） |
-| 12 | 用户 | 组织（Organizations） | 待确认 | 待定 | （已按截图录入详情）现网为空（未使用） |
-| 13 | 用户 | 用户管理（User management） | 待确认 | 待定 | （已按截图录入列表、创建弹窗与详情 4 个 Tab 全部详情）现网硬依赖 CRUD/禁用/`email_verified`/角色/会话 |
-| 14 | 开发者 | Actions | 待确认 | 待定 | （已按截图录入详情）3 个事件点，现网均未配置 |
-| 15 | 开发者 | 自定义 JWT（Custom JWT） | 待确认 | 待定 | （已按截图录入详情）ID 令牌已勾选 `roles`、`organizations`、`organization_roles` |
-| 16 | 开发者 | Webhooks | 待确认 | 待定 | （已按截图录入详情）8 组完整事件清单已录入 |
-| 17 | 开发者 | 审计日志（Audit logs） | 待确认 | 待定 | （已按截图录入详情）支持按事件/应用/时间筛选 |
-| 18 | 租户 | 租户设置（Tenant settings） | 待确认 | 待定 | （已按截图录入详情）OIDC 会话 TTL 14 天、EC 私钥/Cookie 密钥轮换、成员管理 |
+| 1 | 顶部总览 | 开始上手（Get started） | 保留 | Phase 2 | 接入示例含 Go / Spring Boot / React / oauth2-proxy / Dozzle |
+| 2 | 顶部总览 | 仪表盘（Dashboard） | 保留 | Phase 2 | （已按截图录入详情）总用户、新增、DAU 折线图、WAU/MAU |
+| 3 | 身份验证 | 全部应用（Applications） | 保留（砍掉第三方应用开放平台/Token Exchange/冒充） | Phase 1（核心+品牌化+用户/角色规则） / Phase 4（组织规则） / Phase 5（Back-Channel Logout） | （已按截图录入详情）现网硬依赖：12 个应用 + 应用级品牌化/访问控制规则 |
+| 4 | 身份验证 | 登录与账户（Sign-in & account） | 保留（砍掉 Cloud 水印锁、Secret Vault、碎任务微页） | Phase 1（核心登录+全局品牌+Google） / Phase 2（邮件验证码/资料收集/内容） / Phase 3（Account Center & API） | （已按截图录入详情，收集用户资料 Tab 待补）原生白标无 Powered by Logto |
+| 5 | 身份验证 | 多因素认证（MFA） | 保留（砍掉短信 MFA） | Phase 2（TOTP+邮件+Passkey+备份码+可信设备） / Phase 4（组织 MFA 提示） | （已按截图录入详情）含 4 类非短信因素、备份码、可信设备 |
+| 6 | 身份验证 | 连接器（Connectors） | 保留（精简高频模板+通用 OAuth2/OIDC，砍掉 SMS 厂商 SDK） | Phase 1（SMTP + Google/GitHub + 通用 OAuth2/OIDC） / Phase 5（Apple/Microsoft/微信/飞书等） | （已按截图录入详情）现网已用：SMTP + Google |
+| 7 | 身份验证 | 企业SSO（Enterprise SSO） | 简化（仅 OIDC，砍掉 SAML 2.0） | Phase 5 | （已按截图录入详情）Entra ID OIDC / Google Workspace / Okta / 通用 OIDC |
+| 8 | 身份验证 | 安全（Security） | 保留（Captcha 仅接 Turnstile + Cap） | Phase 1（基础密码策略+防爆破锁定） / Phase 2（完整密码策略+Turnstile/Cap+阻止列表+自定义锁定） | （已按截图录入全部 4 个 Tab 详情）密码策略、验证码、阻止列表、常规锁定 |
+| 9 | 授权 | API 资源（API resources） | 保留 | Phase 1（内置 Management API + 自定义 API 资源/Permissions + RFC 8707/9068 M2M 签发） | （已按截图录入详情）现网 M2M 在用，已从 Phase 3 提至 Phase 1 |
+| 10 | 授权 | 角色（Roles） | 保留 | Phase 1（用户角色 + M2M 角色 + 绑定 API 权限 + `roles` scope） | （已按截图录入详情）现网共 2 个角色：`Management API access`（M2M）、`dozzle_all`（用户） |
+| 11 | 授权 | 组织模板（Organization templates） | 保留 | Phase 4 | （已按截图录入详情）现网为空（未使用） |
+| 12 | 用户 | 组织（Organizations） | 保留 | Phase 4 | （已按截图录入详情）现网为空（未使用） |
+| 13 | 用户 | 用户管理（User management） | 保留 | Phase 1（CRUD/禁用/重置密码/角色/社交解绑） / Phase 2（会话踢下线/可信设备/用户日志） / Phase 3（PAT） / Phase 4（组织 Tab） | （已按截图录入列表、创建弹窗与详情 4 个 Tab 全部详情）现网硬依赖 CRUD/禁用/`email_verified`/角色/会话 |
+| 14 | 开发者 | Actions | 砍掉（无沙箱 JS 引擎） | Phase 5 以安全同步 HTTP 钩子替代 | （已按截图录入详情）3 个事件点，现网均未配置 |
+| 15 | 开发者 | 自定义 JWT（Custom JWT） | 保留（安全表达式替代 JS 引擎） | Phase 1（ID Token 声明开关） / Phase 3（Access/M2M 安全表达式自定义 Claims） | （已按截图录入详情）ID 令牌已勾选 `roles`、`organizations`、`organization_roles` |
+| 16 | 开发者 | Webhooks | 保留 | Phase 3（主体） / Phase 4（组织事件） | （已按截图录入详情）8 组完整事件清单已录入 |
+| 17 | 开发者 | 审计日志（Audit logs） | 保留 | Phase 2 | （已按截图录入详情）支持按事件/应用/时间筛选 |
+| 18 | 租户 | 租户设置（Tenant settings） | 保留（砍掉商业版许可证） | Phase 1（SSO 会话 TTL + OIDC 私钥/Cookie 密钥轮换 + 管理员成员） | （已按截图录入详情）OIDC 会话 TTL 14 天、`ES384` 私钥/Cookie 密钥轮换、成员管理 |
 
 ---
 
@@ -324,14 +331,41 @@
 
 ---
 
-## 4. 建议分期规划（草案，待确认调整）
+## 4. 已确认分期规划与裁减清单
 
-| 阶段 | 目标 | 涵盖菜单项（草案） |
+### 4.1 已确认砍掉 / 简化替代的 8 项冷门功能
+
+| # | 原 Logto 功能 | 决策 / 替代方案 |
 | --- | --- | --- |
-| **Phase 1（MVP）** | 现网无缝平替 Logto（`sky-trading`、`luix-scheduler`、`luix-video`、`luix-read`、Adminer、Dozzle 零改动切换） | 3 全部应用、4 登录与账户（基础品牌+账号密码登录注册）、8 安全（密码策略+防爆破限流）、10 角色（全局 `roles` claim）、13 用户管理（CRUD/禁用/`email_verified`/重置密码/角色）、18 租户设置（基础+签名密钥+管理员引导） |
-| **Phase 2（常用增强）** | 补齐日常生产体验与安全治理 | 1 开始上手、2 仪表盘、5 MFA（TOTP+恢复码）、6 连接器（SMTP/Resend 邮件 + Google/GitHub 社交登录）、17 审计日志、18 签名密钥轮换与 13 在线会话踢下线 |
-| **Phase 3（平台扩展）** | 向完整 IAM 平台演进 | 4 自助账户中心、9 API 资源 & M2M 细粒度权限、13 PAT、16 Webhooks |
-| **Phase 4（按需选配）** | 仅在有明确业务场景时启用 | 5 WebAuthn/Passkey、6 SMS 连接器、7 企业 SSO、11 组织模板、12 组织、14 Actions、15 自定义 JWT |
+| 1 | 租户设置 → 许可证（License）& 隐藏 Logto 品牌开关 | **砍掉**（商业付费锁；自研版全功能开放 + 原生白标） |
+| 2 | 20+ 冷门社交连接器硬编码模板（Kakao/Naver/KOOK/Patreon/Hugging Face/Line/小米/EVM 等） | **简化**：内置高频模板（Google、GitHub，后续按需补 Apple/Microsoft/微信/飞书）+ **通用 OAuth 2.0 / OIDC** 自定义连接器 |
+| 3 | 短信连接器（SMS）各厂商 SDK & 短信 MFA | **砍掉**（专注 SMTP/HTTP 邮件 + TOTP + Passkey；如有需要后续留通用 Webhook 发信口） |
+| 4 | Actions（无沙箱内置 JS 脚本引擎） | **砍掉**：异步事件用 **Webhooks**；同步拦截在 Phase 5 改为**安全同步 HTTP 钩子** |
+| 5 | 自定义 JWT 中任意 JS 脚本执行 | **简化**：保留 ID Token 声明开关；Access/M2M Token 自定义 Claims 改用安全表达式（如 `cel-go`）或声明式映射规则 |
+| 6 | 企业 SSO 中的 SAML 2.0 | **砍掉**（XML 规范庞杂过时）；保留 **企业 OIDC SSO**（Entra ID OIDC / Google Workspace / Okta / 通用 OIDC） |
+| 7 | 第三方应用开放平台（Third-party App）、密钥保险库（Secret Vault）、用户冒充 & Token Exchange (RFC 8693) | **砍掉**（自建 IAM 场景极冷门） |
+| 8 | Captcha 5 选 1 全接（reCAPTCHA Enterprise / GeeTest / Friendly Captcha） | **简化**：仅接入 **Cloudflare Turnstile** + **Cap**（开源自托管 PoW） |
+
+### 4.2 已确认 5 阶段规划（Phase 1 ~ Phase 5）
+
+| 阶段 | 达成里程碑 | 涵盖功能模块 |
+| --- | --- | --- |
+| **Phase 1（MVP）** | **100% 满足 Luix 全家桶现网需求，可正式替换 Logto（含 M2M）** | **OIDC/OAuth 2.1 底座**（`zitadel/oidc/v3`、`/oidc` 全套端点、`ES384` 默认 + `RS256`、PKCE `S256`、Refresh Token 70% 轮换/14 天、`client_credentials` + RFC 8707 `resource` + RFC 9068 `at+jwt`、RP-Logout、Revocation）；**#3 全部应用**（Web/SPA/Native/M2M、多密钥、品牌化、用户/角色规则）；**#4 登录与账户**（全局品牌+预览、账号密码、Google 社交登录+自动关联、注册开关）；**#6 连接器**（SMTP 8 模板+测试发送、Google/GitHub、通用 OAuth2/OIDC）；**#8 安全**（基础密码策略+防爆破锁定）；**#9 API 资源**（内置 Management API + 自定义 API 资源/Permissions）；**#10 角色**（用户角色+M2M 角色+API 权限+`roles` scope）；**#13 用户管理**（CRUD/禁用/`email_verified`/重置密码/社交解绑/角色/资料/Custom Data）；**#15 自定义 JWT**（ID Token 声明开关）；**#18 租户设置**（SSO 会话 TTL 14 天、`ES384` 私钥/Cookie 密钥轮换、管理员登录与成员） |
+| **Phase 2（安全与可观测性）** | **生产级完备安全与运维体验** | **#4 登录与账户**（邮箱验证码无密码登录/注册、忘记密码、资料收集、条款/支持内容、多语言、用户名策略、未知会话重定向）；**#5 MFA**（TOTP+邮件验证码+Passkeys/WebAuthn+10 备份码+策略+可信设备 30 天）；**#8 安全**（完整密码策略/泄露库检测、Turnstile+Cap 验证码、阻止列表/Gmail 规范化、自定义锁定与验证码 TTL/重试）；**#13 用户管理**（活跃会话管理/踢下线、可信设备、用户日志）；**#17 审计日志**；**#1 开始上手 & #2 仪表盘** |
+| **Phase 3（平台扩展）** | **完整自助中心与开发者集成** | **#4 账户中心 & Account API**（预构建 UI 页、细粒度字段权限、Step-up 10 分钟窗口）；**#13 PAT**（个人访问令牌）；**#15 自定义 JWT**（Access/M2M Token 安全表达式 Claims + 在线调试）；**#16 Webhooks**（非组织事件订阅、HMAC-SHA256、异步重试队列、投递历史与重放） |
+| **Phase 4（多租户组织）** | **B2B Organizations 完整能力** | **#11 组织模板**（组织角色/权限）；**#12 组织**（CRUD/成员/邀请/JIT/Organization Token）；联动补全应用规则（组织/组织角色）、用户详情组织 Tab、组织 MFA 提示、组织 Webhook 事件 |
+| **Phase 5（企业集成与收尾）** | **企业连接与高级协议** | **#7 企业 SSO（OIDC）**（Entra ID OIDC / Google Workspace / Okta / 通用 OIDC + HRD/JIT）；**#6 社交连接器扩展**（Apple/Microsoft/微信/飞书/企业微信等）；高级协议（Back-Channel Logout `sid`、Token Introspection、OAuth 2.0 Device Flow、同步 HTTP 认证钩子） |
+
+### 4.3 一次性 Logto PostgreSQL 迁移范围（随 Phase 1 交付）
+
+内置只读迁移子命令（如 `luix-passport migrate-logto`），直连现有 Logto PostgreSQL 库并写入 `luix_passport` 新库，确保 12 个现网应用**零 `.env` 改动、零 `client_id` / `client_secret` 更换、零用户 `oidc_sub` 变化**：
+
+- **用户**：保留原 `id` 作为 OIDC `sub`，迁移邮箱（含 `email_verified`）、用户名、昵称、头像、密码哈希（兼容原格式校验，并在下次登录时平滑升级）、社交身份绑定 `identities`、禁用状态、`custom_data`、`profile`、注册应用
+- **应用与凭据**：保留原 `app_id`（`client_id`）及全部多密钥 `client_secret`（含过期时间）、Redirect URIs、Post Sign-out URIs、CORS 来源、自定义数据、刷新令牌轮换/有效期配置、应用级品牌化配置、应用级访问控制规则（用户 / 用户角色）
+- **API 资源、权限与角色**：内置 `Management API` 与自定义 API 资源、Permissions/Scopes、用户角色（如 `dozzle_all`）、M2M 角色（如 `Logto Management API access`）及其用户/应用/权限绑定关系
+- **连接器**：SMTP 邮件连接器（含 8 种邮件模板）与 Google 社交连接器（迁移至新库后自动用主密钥加密存储）
+- **登录体验与全局配置**：全局品牌设置、注册/登录方式开关、ID Token 声明开关（如 `roles` 等）
+- **安全与可回滚保障**：源库全程只读、绝不修改原 `logto` 库；支持 `--dry-run` 预演统计与幂等重跑（`UPSERT`），切换异常时可直接切回原 Logto 容器
 
 ---
 
@@ -346,3 +380,5 @@
 | 2026-12-25 | 追加录入 10 张截图（`16` ~ `25`：安全剩余 3 个 Tab、API 资源、角色及详情 3 个 Tab、组织模板 2 个 Tab），当前共归档 **26 张**截图；确认现网仅使用内置 `Management API`、2 个角色（`Management API access`、`dozzle_all`），组织模板为空 |
 | 2026-12-25 | 追加录入 10 张截图（`26` ~ `35`：组织、用户管理列表与创建弹窗、Actions 列表与编辑器、自定义 JWT、创建 Webhook、审计日志、租户设置 OIDC 与成员 Tab），当前共归档 **36 张**截图；18 个菜单模块已基本全部覆盖（不记录任何个人邮箱、真实姓名或密钥 ID） |
 | 2026-12-25 | 追加录入用户详情 4 个 Tab 与应用级访问控制 4 类规则弹窗共 9 张截图（`36` ~ `44`，当前共归档 **45 张**安全截图），并录入 SMTP 连接器字段结构（原图因含明文密码未入库）；全部 18 个菜单模块及关键细节页已完整收录 |
+| 2026-12-25 | 确认砍掉/简化 8 项冷门与商业化功能，锁定 5 阶段规划；核实 `luix-scheduler` 现网在用 `OAUTH2_CLIENT_CREDENTIALS`（`Authorization: Basic` + `resource` + `scope`）且 `luix-spring-boot` 默认 `ES384` 与 RFC 9068 `at+jwt`，因此将 **#9 API 资源 + M2M 角色/权限绑定与 `at+jwt` 签发** 提进 **Phase 1** |
+| 2026-12-25 | 敲定全部 4 项工程选型：**PostgreSQL 18**（`pgx/v5 + goose + sqlc`）、**兼容 Logto 双端口双域名（`3001`/`3002`）**、**React + Vite + `@luixtech/ui` 经 `go:embed` 单二进制发布**、**内置一次性只读 Logto PG 迁移工具**（保留 `sub`/`client_id`/`client_secret` 实现现网 12 应用零配置平滑切换） |
