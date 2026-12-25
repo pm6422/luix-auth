@@ -64,10 +64,10 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-md rounded-2xl bg-card/95 backdrop-blur-md border border-border/50 p-6 sm:p-8 shadow-sm space-y-6">
           <div className="flex flex-col items-center text-center gap-3">
-            <PassportLogo size="lg" showText={false} />
+            <PassportLogo size="md" className="h-9" />
             <div className="space-y-1">
-              <h1 className="text-xl font-black tracking-tight">
-                Luix Passport 控制台
+              <h1 className="text-sm font-semibold text-foreground">
+                管理控制台
               </h1>
               <p className="text-xs text-muted-foreground">
                 使用管理员账号登录以管理应用、用户与密钥

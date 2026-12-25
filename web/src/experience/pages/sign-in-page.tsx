@@ -203,31 +203,47 @@ export function SignInPage() {
         <div className="w-full max-w-md rounded-2xl bg-card/95 backdrop-blur-md border border-border/50 p-6 sm:p-8 shadow-sm space-y-6">
           {/* Brand header */}
           <div className="flex flex-col items-center text-center gap-3">
-            {customLogo ? (
-              <img
-                src={customLogo}
-                alt={config?.siteName || "Luix Passport"}
-                className="h-10 max-w-48 object-contain"
-              />
-            ) : (
-              <PassportLogo size="lg" showText={false} />
-            )}
+            {(() => {
+              const hasCustomSiteName = Boolean(
+                config?.siteName && config.siteName !== "Luix Passport",
+              );
+              const showLockup = !customLogo && !hasCustomSiteName;
+              return (
+                <>
+                  {customLogo ? (
+                    <img
+                      src={customLogo}
+                      alt={config?.siteName || "Luix Passport"}
+                      className="h-10 max-w-48 object-contain"
+                    />
+                  ) : showLockup ? (
+                    <PassportLogo size="md" className="h-9" />
+                  ) : (
+                    <PassportLogo size="lg" showText={false} />
+                  )}
 
-            <div className="space-y-1">
-              <h1 className="text-xl font-black tracking-tight text-foreground">
-                {config?.siteName || "Luix Passport"}
-              </h1>
-              {config?.appName ? (
-                <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-                  <span>继续访问</span>
-                  <StatusBadge tone="neutral">{config.appName}</StatusBadge>
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  统一身份认证中心
-                </p>
-              )}
-            </div>
+                  <div className="space-y-1">
+                    {showLockup ? (
+                      <h1 className="sr-only">Luix Passport</h1>
+                    ) : (
+                      <h1 className="text-xl font-black tracking-tight text-foreground">
+                        {config?.siteName || "Luix Passport"}
+                      </h1>
+                    )}
+                    {config?.appName ? (
+                      <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                        <span>继续访问</span>
+                        <StatusBadge tone="neutral">{config.appName}</StatusBadge>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        统一身份认证中心
+                      </p>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {isLoading ? (
