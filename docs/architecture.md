@@ -1,6 +1,6 @@
 # Luix Passport（Go 重写）架构设计文档
 
-本文档基于已敲定的功能范围与工程选型（详见 [feature-checklist.md](./feature-checklist.md)），给出 **Luix Passport Go 版本** 的完整架构设计、PostgreSQL 终态 Schema、`github.com/zitadel/oidc/v3` 协议适配、双端口路由、安全体系、Logto PG 一次性迁移工具以及部署与验收标准。
+本文档基于已敲定的功能范围与工程选型（详见 [feature-checklist.md](./feature-checklist.md)），给出 **Luix Passport Go 版本** 的完整架构设计、PostgreSQL 终态 Schema、`github.com/zitadel/oidc/v3` 协议适配、双端口路由、安全体系、首次初始化与切换指南以及部署与验收标准。
 
 ---
 
@@ -9,7 +9,7 @@
 ### 1.1 系统定位
 
 Luix Passport 是一个**轻量级、高完成度、兼容 Logto 核心协议与交互规范**的开源风格 IAM / OIDC 授权服务器，使用 **Go** 单二进制 + **React (`@luixtech/ui`)** 构建，目标是：
-- **无缝平替现网 Logto `v1.47.0`**：保留原 `/oidc/*` 路径、双端口双域名架构（默认 **`3011` / `3012`**，可与原 Logto `3001`/`3002` 并行灰度验证，切换时仅需改反代/Cloudflare Tunnel 上游端口）、`ES384` 默认签名、RFC 9068 `at+jwt` M2M 令牌、`roles` scope，以及原 `oidc_sub` / `client_id` / `client_secret`。
+- **零历史包袱、平滑替代现网 Logto `v1.47.0`**：保留标准 `/oidc/*` 路径、双端口双域名架构（默认 **`3011` / `3012`**，可与原 Logto `3001`/`3002` 并行验证）、`ES384` 默认签名、RFC 9068 `at+jwt` M2M 令牌与 `roles` scope；**不做 Logto 数据库迁移**，新库干净初始化（`luix-go` / `luix-spring-boot` 会通过已验证邮箱 `email_verified: true` 自动重新关联现有业务账号并更新 `oidc_sub`）。
 - **极致资源效率**：常驻内存目标 **15 ~ 50 MB RSS**（`GOMEMLIMIT=64MiB`，容器限额 `96m`），相比现网 Node.js 版 Logto（限额 `384m`）下降约 85%+。
 - **清晰可维护**：严格遵循 GoDoc 规范编写中文注释，并在 OIDC 状态机、PKCE、令牌轮换、加密、防爆破等关键逻辑处补充行内安全注释。
 
@@ -37,8 +37,7 @@ flowchart LR
     end
 
     subgraph DB["PostgreSQL 18 (luix-infra)"]
-        PGNew[("luix_passport 库 (读写)")]
-        PGLogto[("logto 库 (仅迁移期只读)")]
+        PGNew[("luix_passport 库 (独立干净新库)")]
     end
 
     Apps --> CF
@@ -59,8 +58,6 @@ flowchart LR
     MgmtAPI --> Core
     AdminAuth --> Core
     Core --> PGNew
-    CLI["migrate-logto CLI"] -.->|"SET TRANSACTION READ ONLY"| PGLogto
-    CLI -.->|"幂等 UPSERT"| PGNew
 ```
 
 ### 1.3 核心工程原则
@@ -86,12 +83,12 @@ flowchart LR
 | 数据库迁移 | `github.com/pressly/goose/v3` | Phase 1 | `go:embed` 内嵌 SQL 迁移，启动自动执行 |
 | SQL 代码生成 | `sqlc` | Phase 1 | 类型安全查询代码生成（配置对齐 `luix-scheduler/sqlc.yaml`） |
 | 会话管理 | `github.com/alexedwards/scs/v2` + `pgxstore` | Phase 1 | SSO 与 Console Admin 的 Cookie 会话持久化（各用一张表，开启 `HashTokenInStore`）；设备 UA、IP、踢下线由业务表 `user_sessions` 承担 |
-| 密码哈希 | `golang.org/x/crypto`（Argon2 / bcrypt） | Phase 1 | 新密码采用低内存 Argon2id，同时兼容校验 Logto 迁移来的 Argon2i / Argon2id / bcrypt（该库只提供底层算法，PHC 编码串的解析需自行实现） |
+| 密码哈希 | `golang.org/x/crypto`（Argon2） | Phase 1 | 统一采用低内存 **Argon2id**（OWASP 推荐参数，无历史多算法兼容包袱） |
 | 社交登录客户端 | `golang.org/x/oauth2` + `github.com/coreos/go-oidc/v3` | Phase 1 | Google、GitHub 及通用 OAuth 2.0 / OIDC 社交连接器；亦用于协议 E2E 测试 |
 | 公共基础库 | `github.com/pm6422/luix-go` | Phase 1 | 复用 `crypto`、`id`、`tz`、`banner`、`web` 等通用工具。`id` 生成的是按时间递增的 TSID，**只能做主键，不能用于任何密钥、令牌或授权码** |
 | MFA / Passkey | `github.com/pquerna/otp`、`github.com/go-webauthn/webauthn` | Phase 2 | TOTP 认证器与 WebAuthn / Passkey |
 | 安全表达式 | `github.com/google/cel-go` | Phase 3 | 自定义 JWT Claims 安全沙箱规则（替代无沙箱 JS） |
-| 集成测试 | `github.com/testcontainers/testcontainers-go/modules/postgres` | Phase 1 | PostgreSQL 18 真实库集成测试与 Logto 迁移回归测试 |
+| 集成测试 | `github.com/testcontainers/testcontainers-go/modules/postgres` | Phase 1 | PostgreSQL 18 真实库集成测试与 OIDC 全链路回归测试 |
 
 ### 2.2 前端（`web/`）
 
@@ -109,7 +106,7 @@ flowchart LR
 luix-passport/
 ├── cmd/
 │   └── passport/
-│       └── main.go                    # 统一入口：serve（默认）| migrate | migrate-logto | init-admin
+│       └── main.go                    # 统一入口：serve（默认）| migrate | init-admin
 ├── db/
 │   ├── migrations/
 │   │   ├── 00001_initial_schema.sql   # Phase 1 全部核心表
@@ -123,7 +120,7 @@ luix-passport/
 │       └── connectors.sql             # 邮件与社交连接器
 ├── internal/
 │   ├── config/                        # 环境变量解析、校验与默认值
-│   ├── crypto/                        # AES-256-GCM 加解密、Argon2id/bcrypt/Logto 哈希兼容校验、密钥生成
+│   ├── crypto/                        # AES-256-GCM 加解密、Argon2id 密码哈希、ES384 密钥与高熵令牌生成
 │   ├── db/                            # sqlc 生成代码 + migrate 执行器 + 事务辅助
 │   ├── oidcprovider/                  # zitadel/oidc/v3 Provider 装配、op.Server 覆写、op.Storage 实现、Claim 构造、CORS
 │   ├── auth/                          # 终端用户 SSO 会话、Console Admin 会话、CSRF、限流与锁定
@@ -135,8 +132,6 @@ luix-passport/
 │   │   ├── experience/                # :3011 登录体验与社交回调 API
 │   │   ├── admin/                     # :3012 管理控制台登录与会话 API
 │   │   └── management/                # :3012 /api/v1/* Management API（Admin 会话 + M2M at+jwt 双鉴权）
-│   ├── migrate/
-│   │   └── logto/                     # 一次性只读 Logto PG 迁移器（含 --dry-run 与校验报告）
 │   └── server/                        # 双 HTTP Server 装配、SPA 回退、健康检查、优雅启停
 ├── web/
 │   ├── index-experience.html          # :3011 入口 HTML（登录/注册/登出/错误页）
@@ -167,7 +162,7 @@ luix-passport/
 
 ### 4.1 兼容 Logto 的 `/oidc/*` 端点路径
 
-在 `:3011` 端口使用 `chi` 挂载 `op.Provider` 到 `/oidc`，通过 `op.Option` 精确对齐 Logto 的端点路径，保证 `sky-trading`、`luix-scheduler`、`luix-video`、`luix-read`、`oauth2-proxy`、`dozzle` **零配置改动**：
+在 `:3011` 端口使用 `chi` 挂载 `op.Provider` 到 `/oidc`，通过 `op.Option` 精确对齐 Logto 的端点路径，保证 `sky-trading`、`luix-scheduler`、`luix-video`、`luix-read`、`oauth2-proxy`、`dozzle` 的 Issuer 与端点配置**无需改动**（只需更换 `CLIENT_ID` / `CLIENT_SECRET`）：
 
 | 标准能力 | 端点路径 | `zitadel/oidc/v3` 配置项 |
 | --- | --- | --- |
@@ -202,7 +197,7 @@ luix-passport/
 
 2. **`op_storage.go`（`op.OPStorage`）**：
    - `GetClientByClientID`：从 `applications` 表加载客户端配置，返回自定义 `op.Client` 实现；机密客户端校验 `application_secrets` 表中的**多密钥集合**（使用 `subtle.ConstantTimeCompare` 并跳过已过期密钥）
-   - `SigningKey` / `SignatureAlgorithms` / `KeySet`：以 **`ES384`** 签名，`RS256` 公钥仅用于校验旧令牌；`SignatureAlgorithms` 只返回实际用于签名的算法；`/oidc/jwks` 同时暴露 `active` 和 `previous` 公钥实现零中断轮换
+   - `SigningKey` / `SignatureAlgorithms` / `KeySet`：统一以原生 **`ES384`** 签名（RFC 7638 SHA-256 指纹作为 `kid`）；`SignatureAlgorithms` 只返回实际用于签名的算法；`/oidc/jwks` 同时暴露 `active` 和 `previous` 公钥实现零中断轮换
    - `SetUserinfoFromRequest`（ID Token）/ `SetUserinfoFromToken`（UserInfo）/ `GetPrivateClaimsFromRequest`（JWT Access Token）。`SetUserinfoFromScopes` 已弃用，留空实现：
      - `op.Client.IDTokenUserinfoClaimsAssertion()` 必须返回 `true`，否则库会把 `email` / `profile` 声明从 ID Token 中去掉，只留在 UserInfo 里
      - `op.Client.IsScopeAllowed()` 需放行 `roles` 等非标准 scope，否则库会静默丢弃
@@ -271,32 +266,32 @@ sequenceDiagram
 
 ## 5. PostgreSQL 终态数据库 Schema 设计
 
-除关联表与会话表外，全部表使用 `TEXT` 主键（保留 Logto 迁移 ID，新记录由 `luix-go/id` 生成 TSID）。TSID 可预测，`client_secret`、授权码、Refresh Token、会话令牌一律用 `crypto/rand` 生成至少 32 字节。加密字段（`*_enc`）统一为 `TEXT`，存 `luix-go/crypto` 输出的 Base64 密文，时间字段统一 `TIMESTAMPTZ`（UTC），JSON 字段统一 `JSONB`。
+除关联表与会话表外，全部表使用 `TEXT` 主键（统一由 `luix-go/id` 生成 TSID）。TSID 可预测，`client_secret`、授权码、Refresh Token、会话令牌一律用 `crypto/rand` 生成至少 32 字节。加密字段（`*_enc`）统一为 `TEXT`，存 `luix-go/crypto` 输出的 Base64 密文，时间字段统一 `TIMESTAMPTZ`（UTC），JSON 字段统一 `JSONB`。
 
 ### 5.1 Phase 1 核心表（`00001_initial_schema.sql`）
 
 | 分组 | 表名 | 核心字段 | 关键约束 / 索引 |
 | --- | --- | --- | --- |
 | **系统与密钥** | `system_settings` | `key` (PK)、`value` (`JSONB`)、`updated_at` | 存储 `oidc_config`（会话 TTL 等）、`sign_in_experience`、`custom_jwt_config`、`security_policy` |
-| | `signing_keys` | `id` (PK)、`alg` (`ES384`/`RS256`)、`private_key_enc`、`public_jwk` (`JSONB`)、`status` (`active`/`previous`/`revoked`)、`created_at`、`rotated_at` | 同一 `alg` 最多一个 `active` 唯一部分索引；`private_key_enc` 可空（仅用于验签的旧公钥）；`id` 即 JWK `kid`（**从 Logto 迁入的密钥保留其原 `kid`**，避免切换期间与 `/oidc/jwks` 不一致；新生成的密钥取 RFC 7638 SHA-256 指纹） |
+| | `signing_keys` | `id` (PK)、`alg` (`ES384`)、`private_key_enc` (`NOT NULL`)、`public_jwk` (`JSONB`)、`status` (`active`/`previous`/`revoked`)、`created_at`、`rotated_at` | 同一 `alg` 最多一个 `active` 唯一部分索引；`id` 即 JWK `kid`，统一取 RFC 7638 SHA-256 指纹 |
 | | `cookie_keys` | `id` (PK)、`key_enc`、`status` (`active`/`previous`)、`created_at` | 用于会话与临时交互 Cookie 签名轮换 |
 | | `admin_users` | `id` (PK)、`username` (UNIQUE)、`email`、`password_hash`、`role`、`enabled`、`last_login_at`、`created_at` | 与终端用户表 `users` 物理隔离，专供 `:3012` 管理后台登录 |
 | | `admin_sessions` | `token` (PK)、`data` (`BYTEA`)、`expiry` (`TIMESTAMPTZ`) | `scs/pgxstore` 标准三列；与终端用户会话分表 |
 | | `login_lockouts` | `identifier` (PK)、`failed_attempts`、`locked_until`、`updated_at` | 防爆破锁定（按标准化标识/IP 计数） |
-| **应用** | `applications` | `id` (PK)、`name`、`description`、`type` (`traditional_web`/`spa`/`native`/`m2m`)、`redirect_uris` (`TEXT[]`)、`post_logout_redirect_uris` (`TEXT[]`)、`cors_allowed_origins` (`TEXT[]`)、`custom_data` (`JSONB`)、`id_token_ttl_sec`、`refresh_token_ttl_sec`、`rotate_refresh_token`、`always_issue_refresh_token`、`backchannel_logout_uri`、`backchannel_logout_session_required`、`branding_enabled`、`branding_config` (`JSONB`)、`access_control_enabled`、`created_at`、`updated_at` | `id` 直接沿用 Logto `app_id`（`client_id`） |
+| **应用** | `applications` | `id` (PK)、`name`、`description`、`type` (`traditional_web`/`spa`/`native`/`m2m`)、`redirect_uris` (`TEXT[]`)、`post_logout_redirect_uris` (`TEXT[]`)、`cors_allowed_origins` (`TEXT[]`)、`custom_data` (`JSONB`)、`id_token_ttl_sec`、`refresh_token_ttl_sec`、`rotate_refresh_token`、`always_issue_refresh_token`、`backchannel_logout_uri`、`backchannel_logout_session_required`、`branding_enabled`、`branding_config` (`JSONB`)、`access_control_enabled`、`created_at`、`updated_at` | `id` 作为 OIDC `client_id`（`luix-go/id` TSID） |
 | | `application_secrets` | `id` (PK)、`application_id` (FK)、`name`、`secret_enc`、`secret_hash`、`expires_at`、`created_at` | 支持多密钥平滑轮换；校验优先用 `secret_hash`（常量时间比较），后台展示解密 `secret_enc` |
 | | `application_access_rules` | `id` (PK)、`application_id` (FK)、`rule_type` (`user`/`user_role`/`organization`/`organization_role`)、`target_id`、`organization_id`、`created_at` | 唯一索引 `(application_id, rule_type, target_id, organization_id) NULLS NOT DISTINCT`；`organization_id` 仅 `organization_role` 使用，因为该规则由「组织 + 组织角色」共同确定 |
-| **用户与会话** | `users` | `id` (PK)、`username`、`email`、`email_verified`、`phone`、`phone_verified`、`name`、`avatar_url`、`password_hash`、`password_algo` (`argon2id`/`argon2i`/`bcrypt`)、`suspended`、`mfa_required`、`profile` (`JSONB`)、`custom_data` (`JSONB`)、`registered_app_id`、`last_sign_in_at`、`created_at`、`updated_at` | `id` 直接沿用 Logto `user.id`（OIDC `sub`）；大小写不敏感邮箱/用户名唯一部分索引；`registered_app_id` 外键设为 `ON DELETE SET NULL`（避免删除应用时阻塞或级联删除用户） |
+| **用户与会话** | `users` | `id` (PK)、`username`、`email`、`email_verified`、`phone`、`phone_verified`、`name`、`avatar_url`、`password_hash`、`suspended`、`mfa_required`、`profile` (`JSONB`)、`custom_data` (`JSONB`)、`registered_app_id`、`last_sign_in_at`、`created_at`、`updated_at` | `id` 作为 OIDC `sub`；`password_hash` 统一存储标准 Argon2id；大小写不敏感邮箱/用户名唯一部分索引；`registered_app_id` 外键设为 `ON DELETE SET NULL`（避免删除应用时阻塞或级联删除用户） |
 | | `user_identities` | `id` (PK)、`user_id` (FK)、`connector_id` (FK)、`provider_user_id`、`details` (`JSONB`)、`created_at` | 唯一索引 `(connector_id, provider_user_id)` |
 | | `sso_sessions` | `token` (PK)、`data` (`BYTEA`)、`expiry` (`TIMESTAMPTZ`) | `scs/pgxstore` 标准三列（它只读写这三列），`data` 中保存 `user_sessions.id` |
 | | `user_sessions` | `id` (PK)、`user_id` (FK)、`auth_time`、`amr` (`TEXT[]`)、`user_agent`、`ip_address`、`created_at`、`last_active_at`、`expires_at`、`revoked_at` | 会话是否有效以本表为准，每次使用 SSO 时检查；`id` 可安全展示，并作为 Phase 5 的 `sid`；索引 `(user_id, expires_at)` 支持 Phase 2 在线会话列表与踢下线 |
-| **RBAC** | `api_resources` | `id` (PK)、`name`、`indicator` (UNIQUE)、`access_token_ttl_sec`、`is_builtin`、`created_at`、`updated_at` | 内置一条 `Management API`，`indicator` **固定保留 Logto 的 `https://default.logto.app/api`**：它写在 `luix-scheduler` 已保存的凭据和令牌 `aud` 中，改名会让现有 M2M 任务失败 |
+| **RBAC** | `api_resources` | `id` (PK)、`name`、`indicator` (UNIQUE)、`access_token_ttl_sec`、`is_builtin`、`created_at`、`updated_at` | 内置一条 `Management API`，`indicator` 默认使用 **`${ENDPOINT}/api`**（如 `https://passport.luixtech.com/api`，彻底去 Logto 化） |
 | | `api_scopes` | `id` (PK)、`resource_id` (FK)、`name`、`description`、`created_at` | 唯一索引 `(resource_id, name)` |
-| | `roles` | `id` (PK)、`name` (UNIQUE)、`description`、`type` (`user`/`m2m`)、`created_at`、`updated_at` | `name` 如 `dozzle_all`、`Logto Management API access` |
+| | `roles` | `id` (PK)、`name` (UNIQUE)、`description`、`type` (`user`/`m2m`)、`created_at`、`updated_at` | `name` 如 `dozzle_all`、`Management API access` |
 | | `role_scopes` | `role_id` (FK)、`scope_id` (FK) | 复合主键 `(role_id, scope_id)` |
 | | `user_roles` | `user_id` (FK)、`role_id` (FK) | 复合主键 `(user_id, role_id)` |
 | | `application_roles` | `application_id` (FK)、`role_id` (FK) | 复合主键 `(application_id, role_id)` |
-| **连接器** | `connectors` | `id` (PK)、`connector_key`、`category` (`email`/`social`/`enterprise_oidc`)、`name`、`config_enc`、`enabled`、`sort_order`、`metadata` (`JSONB`)、`created_at`、`updated_at` | 含 SMTP、Google、GitHub、通用 OAuth2 / OIDC；`id` 沿用 Logto 连接器 ID，因为它是社交回调地址的一部分（见 8.2）；`config_enc` 存 AES-256-GCM 密文 |
+| **连接器** | `connectors` | `id` (PK)、`slug` (UNIQUE)、`connector_key`、`category` (`email`/`social`/`enterprise_oidc`)、`name`、`config_enc`、`enabled`、`sort_order`、`metadata` (`JSONB`)、`created_at`、`updated_at` | 含 SMTP、Google、GitHub、通用 OAuth2 / OIDC；`slug` 为语义化标识（如 `google`、`github`、`smtp`），社交回调地址为 `/callback/{slug}`；`config_enc` 存 AES-256-GCM 密文 |
 | **OIDC 运行态** | `oidc_auth_requests` | `id` (PK)、`application_id`、`redirect_uri`、`state`、`nonce`、`scopes` (`TEXT[]`)、`response_type`、`code_challenge`、`code_challenge_method`、`response_mode`、`prompt` (`TEXT[]`)、`max_age`、`login_hint`、`ui_locales` (`TEXT[]`)、`resources` (`TEXT[]`)、`browser_binding_hash`、`session_id`、`user_id`、`auth_time`、`amr` (`TEXT[]`)、`done_at`、`expires_at`、`created_at` | 索引 `expires_at` 供后台定期清理 |
 | | `oidc_auth_codes` | `code_hash` (PK)、`auth_request_id`、`token_family_id`、`expires_at`、`consumed_at` | 只存 SHA-256 哈希，防库泄露伪造授权码；`auth_request_id` **不设级联外键**：库换取令牌后会删除授权请求，已消费的授权码仍要保留到过期，才能识别重放并吊销对应令牌族 |
 | | `oidc_tokens` | `id` (PK)、`token_hash` (UNIQUE，可空)、`token_type` (`access`/`refresh`)、`token_family_id`、`session_id`、`application_id`、`user_id`、`scopes` (`TEXT[]`)、`resources` (`TEXT[]`)、`auth_time`、`amr` (`TEXT[]`)、`expires_at`、`rotated_at`、`revoked_at`、`created_at` | 索引 `(token_family_id)`、`(session_id)`、`expires_at`、`(user_id, application_id)`；`token_hash` 只用于 Refresh Token，不透明 Access Token 由库加密 `id` 生成，凭 `id` 查找 |
@@ -324,10 +319,9 @@ sequenceDiagram
    - 必填 32 字节（Base64/Hex）环境变量，缺失时服务拒绝启动（防止开发弱密钥误上生产）。
    - 该密钥丢失后，全部加密数据都无法恢复，数据库备份也会失去作用，必须**与数据库备份分开保存**（如密码管理器）。
    - 使用 AES-256-GCM 加密 `signing_keys.private_key_enc`、`cookie_keys.key_enc`、`connectors.config_enc`、`application_secrets.secret_enc` 及后续 MFA TOTP 密钥。
-2. **密码哈希与平滑升级**：
-   - 新设/重置密码统一使用 **Argon2id**（内存 `19 MiB`、时间 `2`、并行度 `1`，即 OWASP 最低推荐值），并用容量为 `2` 的信号量限制同时进行的哈希次数，防止突发登录拉爆容器内存。
+2. **密码哈希（纯 Argon2id）**：
+   - 全部密码统一使用 **Argon2id**（内存 `19 MiB`、时间 `2`、并行度 `1`，即 OWASP 最低推荐值），并用容量为 `2` 的信号量限制同时进行的哈希次数，防止突发登录拉爆容器内存。
    - 用户不存在时也执行一次等价哈希，避免通过响应时间枚举账号。
-   - 对 Logto 迁入的历史哈希保留 `password_algo` 标记，验证通过后自动透明重哈希为 Argon2id。
 3. **OIDC 签名密钥轮换（零中断）**：
    - `active` 私钥负责签发所有新 Token；点击「轮换私钥」时原子事务将旧 `active` 降级为 `previous` 并生成新 `active` `ES384` 密钥。`previous` 可以有多把，只有轮换时间超过最长令牌有效期后才能标记为 `revoked`，否则短时间内连续轮换两次会让仍有效的令牌立即失效。
    - `/oidc/jwks` 同时暴露 `active` + `previous` 的公钥，确保正在流通的 JWT 在轮换期间无缝验签通过。
@@ -345,59 +339,31 @@ sequenceDiagram
 
 ---
 
-## 7. 一次性 Logto PostgreSQL 迁移工具设计（`luix-passport migrate-logto`）
+## 7. 首次初始化与从 Logto 切换指南
 
-### 7.1 调用方式
+本项目采用**全新干净初始化**策略，**不做 Logto 数据库迁移**，避免把历史多密码算法、旧私钥、旧 `default.logto.app` 域名与随机连接器 ID 带入新架构。
 
-```bash
-# 1. 先预演统计，不写入任何数据
-luix-passport migrate-logto \
-  --source "$LOGTO_DB_URL" \
-  --target "$DB_URL" \
-  --dry-run
+### 7.1 全新初始化步骤
 
-# 2. 确认无误后执行正式迁移（幂等 UPSERT，可安全重复运行）
-luix-passport migrate-logto \
-  --source "$LOGTO_DB_URL" \
-  --target "$DB_URL"
-```
+1. 在 `luix-infra` 的 PostgreSQL 中创建独立数据库：`docker exec postgres createdb -U postgres luix_passport`。
+2. 启动 `luix-passport`（默认监听 `3011` / `3012`，与原 Logto `3001` / `3002` 并行互不冲突）；启动时自动执行 `goose` 建表、生成首个 `ES384` 签名密钥、创建内置 `Management API`（`indicator = ${ENDPOINT}/api`）及 `Management API access`（M2M 角色），并在首次配置 `INIT_ADMIN_USERNAME` / `INIT_ADMIN_PASSWORD` 时创建控制台管理员（创建后可从环境变量移除）。
+3. 在 `:3012` 管理控制台按需完成基础配置（预计 ~15–20 分钟，同时可完整验收控制台 UI）。此时正式后台域名仍指向 Logto，需先为 `3012` 配置临时域名（如 `passport-admin-new.luixtech.com`），并将 `PASSPORT_ADMIN_ENDPOINT` 设为该地址：
+   - **连接器**：配置 `smtp`（8 种邮件模板并测试发送）与 `google` 社交登录。
+   - **角色**：创建 `dozzle_all`（用户角色）。
+   - **用户**：预先创建现有的 2 个用户，邮箱与原来一致并标记 `email_verified = true`（首次 Google 登录时才能自动关联），并给原来拥有 `dozzle_all` 的那 1 个用户分配该角色。否则用户登录前不存在，角色和 `skytrading` 的用户规则都无从绑定。使用密码登录的用户需重设密码。
+   - **应用**：新建 12 个应用（11 个登录应用 + 1 个 M2M），配置各自回调地址、刷新令牌参数、`skytrading` 应用级品牌化与访问控制规则、以及 `M2M` 角色绑定。
 
-> 迁移时必须使用与正式服务相同的 `APP_SECRET_KEY`，否则服务无法解密迁移来的密钥。省略 `--source` / `--target` 时直接读取 `LOGTO_DB_URL` / `DB_URL`，避免密码出现在进程列表里。
+### 7.2 平滑切换与回滚清单
 
-### 7.2 源表 → 目标表映射
+1. **Google Cloud Console**：给 OAuth 客户端追加一行回调地址 `https://passport.luixtech.com/callback/google`（保留原回调以便随时回滚）。
+2. **安排短暂停机窗口，连续完成下面两步**：新旧系统使用同一域名，而新 `CLIENT_ID` 只有新系统认识，因此两步之间登录会失败。
+   - **切换反向代理 / Cloudflare Tunnel**：将 `passport.luixtech.com` 与 `passport-admin.luixtech.com` 上游端口从 `3001` / `3002` 切到 `3011` / `3012`，并把 `PASSPORT_ADMIN_ENDPOINT` 改回正式域名后重启。
+   - **更新业务应用配置**：更新 11 个登录应用的 `CLIENT_ID` / `CLIENT_SECRET`，以及 `luix-scheduler` 所用 M2M 凭据的 ID、密钥与 `resource`（改为 `https://passport.luixtech.com/api`）。`sky-trading` 的凭据目前写死在 `application.yml`，需提前改为环境变量并发版，否则切换和回滚都要重新发版。
+3. **逐个应用验证登录与登出**，全部通过后再停止原 `logto` 容器。
+4. **用户账号自动无缝衔接**：`luix-go`（`luix-scheduler` / `luix-video` / `luix-read`）与 `luix-spring-boot`（`sky-trading`）登录时若找不到新 `oidc_sub`，只要返回 `email_verified: true` 且邮箱一致，**会自动匹配现有老账号并更新 `oidc_sub`**，业务数据不丢失。`arcane`、`openlist`、`alist`、`cloudflare-access` 等第三方应用不走这套逻辑，切换前需逐个确认它们按邮箱还是按 `sub` 识别用户。
+5. **回滚**：原 `logto` 库与容器保持原样；如有异常，将反代切回 `3001` / `3002` 并拉起 `logto`，**同时把各应用的 `CLIENT_ID` / `CLIENT_SECRET` / `resource` 恢复为旧值**（Logto 不认识新凭据，只切反代无法恢复登录）。切换前需备份这些旧值。
 
-迁移器在源库开启 **`BEGIN TRANSACTION READ ONLY`**，严禁写入源库；目标库单事务写入，任意一步失败自动全量回滚。以下映射按 Logto `v1.47.0` 的表结构核对。
-
-读取源库前的两个前提：
-- **只迁移 `tenant_id = 'default'`**：Logto 自托管版在同一个库里有 `default`（业务数据）和 `admin`（管理控制台自身的用户、应用、角色）两个租户，所有查询都必须带此条件，否则会把控制台账号和内置应用混入。控制台管理员不迁移，用 `init-admin` 新建。
-- **源库账号必须能绕过行级安全（RLS）**：Logto 每张租户表都启用了 RLS，普通账号会查到 0 行且不报错。使用 `postgres` 超级用户；若 `users` 或 `applications` 为 0 行，工具必须报错退出。
-
-| Logto 源表 | Luix Passport 目标表 | 关键迁移策略 |
-| --- | --- | --- |
-| `users` | `users`、`user_identities` | 保留原 `id` 作为 OIDC `sub`；保留 `password_encrypted` 与算法标识；将 `identities` JSONB 拆分写入 `user_identities`。该 JSON 的键是平台标识（如 `google`）而不是连接器 ID，需先换算成连接器；源表没有 `email_verified` 字段，Logto 只要 `primary_email` 非空就视为已验证，迁移时写 `true`；`Argon2d`、`SHA*`、`MD5`、`Legacy` 哈希不迁移，列入警告并要求重置密码 |
-| `applications` | `applications` | 保留原 `id`（`client_id`）、`name`、`type`（枚举换算：`Traditional` → `traditional_web`、`SPA` → `spa`、`Native` → `native`、`MachineToMachine` → `m2m`；`Protected` / `SAML` 列入警告）、`app_level_access_control_enabled`、`oidc_client_metadata`（Redirect/Post-Logout/Back-Channel）、`custom_client_metadata`（CORS 来源 `corsAllowedOrigins`、ID Token TTL、刷新令牌轮换/TTL）、`custom_data` |
-| `application_secrets` | `application_secrets` | 保留原密钥值（用 `APP_SECRET_KEY` 加密写入 `secret_enc` 并写入 `secret_hash`）与过期时间；源表主键是 `(tenant_id, application_id, name)`，没有 `id`，需新生成。`applications.secret` 已弃用，以 `#internal:` 开头的值只供 Logto 内部使用，**不能当作有效密钥导入**；仅当某应用在 `application_secrets` 中没有记录且该值不带此前缀时，才补迁为 `Default secret` |
-| `application_sign_in_experiences` | `applications.branding_config` | 迁移应用级品牌化配置（浅/深色 Logo、Favicon、品牌色、CSS 覆盖） |
-| `application_access_control_user_relations` / `application_access_control_user_role_relations` | `application_access_rules` | 迁移用户/角色规则（如 `skytrading` 规则）；另有 `..._organization_relations`、`..._org_role_relations` 两张组织表，现网未使用，非空时列入警告。应用已开启访问控制但没有迁到任何规则时必须报错，不能默认放行 |
-| `resources` / `scopes` | `api_resources` / `api_scopes` | 迁移内置 `Management API` 与自定义资源/权限点，`indicator` 原样保留 |
-| `roles` / `roles_scopes` / `users_roles` / `applications_roles` | `roles` / `role_scopes` / `user_roles` / `application_roles` | 完整迁移 `dozzle_all`、`Logto Management API access` 及全部绑定关系 |
-| `connectors` | `connectors` | 保留原连接器 `id`，迁移 SMTP 与 Google 连接器配置，经 `APP_SECRET_KEY` 加密后落库；邮件模板还需合并 `email_templates` 表 |
-| `sign_in_experiences` | `system_settings` (`sign_in_experience`) | 迁移全局品牌、注册/登录开关、社交登录排序、自动关联配置 |
-| `logto_configs` 的 `oidc.session`、`idToken` | `system_settings` (`oidc_config` / `custom_jwt_config`) | 迁移会话 TTL 与 ID Token 声明开关（`systems` 表只存 Logto 自身的全局状态，不需要迁移） |
-| `logto_configs` 的 `oidc.privateKeys` | `signing_keys` | **沿用 Logto 当前私钥**（PEM；取 `status = Current`，旧数据没有 `status` 时取第一把），P-384 密钥作为 `active` / `ES384` 导入，其余密钥只导入公钥作为 `previous`；`kid` 算法与 Logto 相同，保持不变。Cookie 密钥不迁移，新生成 |
-
-> **为什么要沿用签名私钥**：各应用会把旧 ID Token 存在会话里（`luix-scheduler` 等），退出时作为 `id_token_hint` 发回。若新服务不认识旧公钥，切换前已登录的用户退出时都会报错；回滚到 Logto 时也有同样问题。沿用后两个方向都不受影响，观察期结束后再点一次「轮换私钥」即可。
->
-> 迁移结束后工具自动输出汇总报表（用户数、应用数、密钥数、角色数、连接器数、规则数、警告项）以便人工核对。
-
-### 7.3 平滑切换与回滚方案
-
-1. 在 `luix-infra` 中先保留原 `logto` 容器不删数据，手动新建数据库（`docker exec postgres createdb -U postgres luix_passport`，容器不会自动创建），执行 `migrate` 建表，再运行 `migrate-logto --dry-run` → 正式迁移。
-2. 在 `3011` / `3012` 上与 Logto 并行启动 `luix-passport`，验证 Discovery、`/oidc/jwks`、管理员登录和关键应用配置。此时 Issuer 仍指向 Logto 所在域名，完整登录需用一台改了 `hosts` 并走本地反代的机器测试，或另起一个使用测试域名的实例。
-3. 切换前重新执行一次正式迁移，补上步骤 1 之后 Logto 中新增或修改的数据；目标库里已手动改过的记录会被源库覆盖，所以切换前不要在新后台修改数据。
-4. 确认验证通过后，将 Cloudflare Tunnel / 反代上游从 `3001`/`3002` 切到 `3011`/`3012`，并停止 `logto` 容器（全部 12 个应用无需改 `.env`）。各应用自己的登录状态不受影响；Passport 的 SSO 会话和 Refresh Token 不迁移，用户下次跳转到 Passport 时需重新登录一次。
-5. **切换后不要再运行 `migrate-logto`**，否则会用旧数据覆盖新库。工具在正式切换后应拒绝执行（在 `system_settings` 中记录切换标记，需 `--force` 才能覆盖）。
-6. 若遇任何异常：反代切回 `3001` / `3002` 并拉起原 `logto` 容器即可快速回滚（源 `logto` 库未被修改）。切换后在新系统里新增的用户、密码和配置修改**不会**回到 Logto，因此观察期内尽量不要改配置。
+> **提示**：切换后旧浏览器会话里残留的 Logto `id_token_hint` 首次登出可能验证失败，清 Cookie 重新登录一次即可。
 
 ---
 
@@ -414,7 +380,7 @@ luix-passport migrate-logto \
 
 - **Experience SPA（`:3011`）**：
   - `/sign-in`：统一登录/注册页（动态拉取全局或应用级品牌色、Logo、深浅模式、CSS 覆盖与可用登录方式；支持密码登录、注册、Google/GitHub 社交登录按钮）
-  - `/callback/{connectorId}`：社交登录回调（服务端处理，支持 `GET` 与 `POST`）。**路径与连接器 ID 必须和 Logto 完全一致**，因为该地址已登记在 Google 控制台，不一致会报 `redirect_uri_mismatch`
+  - `/callback/{slug}`：社交登录回调（服务端处理，支持 `GET` 与 `POST`），采用语义化路径如 `/callback/google`、`/callback/github`（切换时在 Google Cloud Console 追加此行即可）
   - `/social-callback`：社交登录异常/缺失邮箱补全页（Phase 2）
   - `/consent`：授权确认页（按需启用）
   - `/access-denied`：应用级访问控制拒绝提示页
@@ -438,7 +404,7 @@ luix-passport migrate-logto \
 | --- | --- | --- | --- |
 | `DB_URL` | 是 | - | PostgreSQL 18 连接串（`luix_passport` 库） |
 | `APP_SECRET_KEY` | 是 | - | 32 字节主加密密钥（Base64），用于信封加密 |
-| `ENDPOINT` | 是 | - | 对外端点，如 `https://passport.luixtech.com`（OIDC Issuer 为 `${ENDPOINT}/oidc`，必须与 Logto 完全一致） |
+| `ENDPOINT` | 是 | - | 对外端点，如 `https://passport.luixtech.com`（OIDC Issuer 为 `${ENDPOINT}/oidc`，沿用现网域名，应用无需修改 Issuer） |
 | `ADMIN_ENDPOINT` | 是 | - | 管理控制台外部访问地址，如 `https://passport-admin.luixtech.com` |
 | `PORT` | 否 | `3011` | 对外服务监听端口 |
 | `ADMIN_PORT` | 否 | `3012` | 管理控制台与 Management API 监听端口 |
@@ -469,7 +435,9 @@ luix-passport migrate-logto \
       DB_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${PASSPORT_DB:-luix_passport}?sslmode=disable
       APP_SECRET_KEY: ${PASSPORT_SECRET_KEY:?PASSPORT_SECRET_KEY is required}
       ENDPOINT: ${ENDPOINT:-https://passport.luixtech.com}
-      ADMIN_ENDPOINT: ${ADMIN_ENDPOINT:-https://passport-admin.luixtech.com}
+      ADMIN_ENDPOINT: ${PASSPORT_ADMIN_ENDPOINT:-https://passport-admin.luixtech.com} # 独立变量名，避免并行期影响 logto
+      INIT_ADMIN_USERNAME: ${PASSPORT_INIT_ADMIN_USERNAME:-} # 仅首次启动需要
+      INIT_ADMIN_PASSWORD: ${PASSPORT_INIT_ADMIN_PASSWORD:-}
       TRUST_PROXY_HEADER: "true"
       SECURE_COOKIES: "true"
     healthcheck:
@@ -480,7 +448,7 @@ luix-passport migrate-logto \
 ```
 
 同一个仓库里还要一起修改：
-- `POSTGRES_DB` 目前默认为 `logto`，保留即可，回滚时仍需要它；新库按 7.3 手动创建。
+- `POSTGRES_DB` 目前默认为 `logto`，保留即可，回滚时仍需要它；新库按 7.1 手动创建。
 - Dozzle 告警规则 `Logto Error Logs` 只匹配容器名 `logto`，需改为或新增 `luix-passport`，否则新服务的错误日志不会告警。
 - `scripts/backup-postgres.sh` 会自动发现新库，无需修改，但 `PASSPORT_SECRET_KEY` 要另行保存。
 
@@ -494,40 +462,38 @@ luix-passport migrate-logto \
 
 | 层级 | 编写时机 | 测试形态 | 退出标准 |
 | --- | --- | --- | --- |
-| **层 1：安全与核心原语单元测试** | 每个底层包编码完成后**立即编写** | 纯内存 `*_test.go`（表驱动用例），覆盖 `internal/crypto`（AES-GCM、Argon2id/Argon2i/bcrypt）、密码策略、访问控制规则求值、SMTP 模板、Refresh Token 70% 轮换与重放状态机 | 单元测试通过才进入下一个包，不积累未验证代码 |
+| **层 1：安全与核心原语单元测试** | 每个底层包编码完成后**立即编写** | 纯内存 `*_test.go`（表驱动用例），覆盖 `internal/crypto`（AES-GCM、Argon2id）、密码策略、访问控制规则求值、SMTP 模板、Refresh Token 70% 轮换与重放状态机 | 单元测试通过才进入下一个包，不积累未验证代码 |
 | **层 2：垂直切片集成与协议测试** | Phase 内**每个垂直切片收尾时同步交付** | Testcontainers PostgreSQL 18 真实库测试 + `httptest` / `coreos/go-oidc/v3` 端到端协议测试 | 每个切片都能独立跑通闭环并自带回归保护 |
 | **层 3：Phase 阶段门禁与永久回归** | 每个 Phase 收官及每次修 Bug 时 | 全量 `go test -race -count=1 ./...` + 静态检查 + 前端构建 + Docker RSS 压测；**每个修过的安全/协议 Bug 必须固化为永久回归测试** | 全部绿灯后才允许进入下一 Phase，确保后续迭代不破坏现网兼容性 |
 
 **Phase 1 垂直切片与测试配套节奏**：
 
-1. **Slice A（底座层）**：Schema 迁移 + `sqlc` + `internal/crypto` + 管理员登录 + 系统设置 + 密钥轮换 → 同步交付加密/哈希单元测试与 Testcontainers CRUD / 轮换测试。
+1. **Slice A（底座层）**：Schema 迁移 + `sqlc` + `internal/crypto` + 管理员登录 + 系统设置 + 密钥轮换 → 同步交付加密/Argon2id 单元测试与 Testcontainers CRUD / 轮换测试。
 2. **Slice B（OIDC 核心协议层）**：`zitadel/oidc/v3` `op.Storage` + `LegacyServer` 覆写 + SSO 交互入口 + 浏览器绑定 + CORS + RP-Logout → 同步交付 `coreos/go-oidc/v3` 互操作测试与安全回归（浏览器绑定、授权码重放、PKCE 降级、CORS、`ES384` `id_token_hint`）。
 3. **Slice C（M2M、Management API、连接器）**：`client_credentials` + RFC 8707 `resource` + RFC 9068 `at+jwt` + Management API 双鉴权 + Google/通用社交回调防接管 + SMTP → 同步交付 M2M 端到端、社交自动关联边界（未验证邮箱拒绝关联）与 SMTP 模板渲染测试。
-4. **Slice D（Logto 迁移器）**：`migrate-logto` 只读迁移 CLI → 同步交付模拟 Logto `v1.47.0` 源库（含 `admin` 租户、`#internal:` 密钥、已开访问控制但规则为空的异常场景）的 `--dry-run` 与幂等迁移测试。
-5. **Slice E（双前端 Experience + Console）**：双入口 Vite 构建与 `go:embed` 静态服务 → 同步交付 `tsc -b` 类型检查、核心表单/校验逻辑测试、以及双产物构建冒烟测试。
+4. **Slice D（双前端 Experience + Console）**：双入口 Vite 构建与 `go:embed` 静态服务 → 同步交付 `tsc -b` 类型检查、核心表单/校验逻辑测试、以及双产物构建冒烟测试。
 
 ### 10.2 代码质量与工程门禁
 
 - **注释规范**：所有导出包、类型、接口与函数必须编写清晰中文 GoDoc 注释；OIDC 协议边界（如 `resource`、`at+jwt`、`prompt=none`、PKCE 降级防护、浏览器绑定）与加密/锁定逻辑必须附行内原因说明。
 - **静态分析与竞态检测**：提交或阶段收官前必须通过 `go vet ./...`、`go test -race -count=1 ./...` 与 `golangci-lint`（启用 `errcheck`、`staticcheck`、`gosec`、`unused`）。
-- **核心覆盖率目标**：安全与协议核心包（`internal/crypto`、`internal/oidcprovider`、`internal/security`、`internal/migrate/logto`）核心逻辑测试覆盖率目标 **≥ 80%**。
+- **核心覆盖率目标**：安全与协议核心包（`internal/crypto`、`internal/oidcprovider`、`internal/security`）核心逻辑测试覆盖率目标 **≥ 80%**。
 - **敏感信息零泄露**：`slog` 结构化日志严禁输出密码、主密钥、`client_secret`、授权码、Access/Refresh Token 明文及连接器认证凭据。
 - **前端质量规范**：`tsc -b` 零错误、遵守 `@luixtech/ui` Monochrome-First 与 `solar-icon-set` 规范、无未使用变量或导入。
 - **CI 门禁**：GitHub Actions 在构建并推送 Docker 镜像前，强制跑通后端测试与前端构建。
 
 ### 10.3 Phase 1 验收清单
 
-1. **单元测试**：覆盖 `internal/crypto`（AES-GCM、Argon2id/Argon2i/bcrypt）、密码策略校验、应用访问控制规则求值、SMTP 模板渲染、Refresh Token 70% 轮换与重放吊销。
+1. **单元测试**：覆盖 `internal/crypto`（AES-GCM、Argon2id）、密码策略校验、应用访问控制规则求值、SMTP 模板渲染、Refresh Token 70% 轮换与重放吊销。
 2. **PostgreSQL 18 集成测试（Testcontainers）**：跑通 `goose` 迁移 + 全部 `sqlc` CRUD 查询 + `op.Storage` 完整生命周期。
 3. **OIDC 协议端到端互操作测试**：
-   - 使用 `github.com/coreos/go-oidc/v3` 模拟 `luix-read` / `luix-video`：验证 Discovery、Authorization Code + PKCE `S256`、UserInfo（`/oidc/me`）、ID Token 中直接包含 `email` 与布尔型 `email_verified`、跨应用 SSO 免登、`prompt=none`、`prompt=login`、RP-Logout（含 `ES384` 签名、已过期以及由 Logto 签发的 `id_token_hint`）。
+   - 使用 `github.com/coreos/go-oidc/v3` 模拟 `luix-read` / `luix-video`：验证 Discovery、Authorization Code + PKCE `S256`、UserInfo（`/oidc/me`）、ID Token 中直接包含 `email` 与布尔型 `email_verified`、跨应用 SSO 免登、`prompt=none`、`prompt=login`、RP-Logout（含 `ES384` 签名与已过期 `id_token_hint`）。
    - 模拟 **`luix-scheduler` M2M**：`Authorization: Basic` + `grant_type=client_credentials` + `resource` + `scope`，校验返回 `ES384` + `typ: at+jwt` + 正确 `aud`/`scope`；未登记的 `resource` 返回 `invalid_target`；未授权的 `scope` 被去掉但仍返回令牌。
    - **安全回归**：换一个浏览器用同一请求 ID 访问 `/oidc/auth/callback` 被拒绝；授权码重放失败并吊销已签发令牌；带 `code_challenge` 却省略 `code_verifier` 被拒绝；未登记来源的 CORS 请求不返回允许头。
    - 模拟 **`dozzle`**：携带 `roles` scope，校验 ID Token / UserInfo 返回 `roles: ["dozzle_all"]`。
    - 模拟 **应用级访问控制**：非授权用户登录 `skytrading` 被拒绝；授权用户正常放行。
    - 模拟 **密钥轮换**：轮换私钥后 `/oidc/jwks` 含双公钥，旧 Token 与新 Token 均可验签通过。
-4. **Logto 迁移工具回归测试**：在 Testcontainers PG 中构造模拟 Logto 核心表与数据，验证 `--dry-run` 零写入、正式迁移幂等可重跑且 `sub`/`client_id`/`client_secret`/规则/角色/连接器 ID/签名 `kid` 100% 保留；测试数据需包含 `admin` 租户和 `#internal:` 密钥，确认两者都不会被导入。
-5. **构建与资源验证**：
+4. **构建与资源验证**：
    - `go test -race ./...` 全绿
    - `web/` 执行 `tsc -b` 与两次 `vite build`（`experience`、`console`）零错误
    - Docker 镜像单容器启动空载 RSS **< 50 MB**，并发登录（Argon2id）时不超过容器限额 `96m`
