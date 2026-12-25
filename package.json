@@ -1,0 +1,21 @@
+{
+  "name": "luix-passport",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Luix Passport Workspace Scripts (Go OIDC/IAM server + React UI)",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev:backend": "DEV_VITE_ENABLED=false go run ./cmd/passport serve",
+    "dev:experience": "npm --prefix web run dev:experience",
+    "dev:console": "npm --prefix web run dev:console",
+    "dev:frontend": "trap 'kill 0' EXIT INT TERM; (npm --prefix web run dev:experience &) && npm --prefix web run dev:console",
+    "dev": "go run ./cmd/passport serve",
+    "stop": "pkill -f \"luix-passport/web.*[v]ite\" || true; kill $(lsof -t -sTCP:LISTEN -i:3011 -i:3012 -i:3013 -i:3014) 2>/dev/null || true",
+    "build:ui": "npm --prefix web run build",
+    "build:backend": "go build -trimpath -ldflags=\"-s -w\" -o bin/luix-passport ./cmd/passport",
+    "lint:style": "npm --prefix web run lint:style",
+    "sqlc": "sqlc generate",
+    "vet": "go vet ./...",
+    "test": "go test -race -count=1 ./..."
+  }
+}

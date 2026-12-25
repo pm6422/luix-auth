@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 432 432" fill="none">
+  <defs>
+    <!-- Seamless Royal Violet straight bars -->
+    <linearGradient id="lp-bar-l" x1="-46" y1="-92" x2="-46" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="50%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+    <linearGradient id="lp-bar-r" x1="46" y1="-92" x2="46" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6d28d9"/>
+      <stop offset="50%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+
+    <!-- Seamless Crimson Coral straight bars -->
+    <linearGradient id="lp-bar-t" x1="-92" y1="-46" x2="92" y2="-46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="50%" stop-color="#f4374c"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+    <linearGradient id="lp-bar-b" x1="-92" y1="46" x2="92" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e11d48"/>
+      <stop offset="50%" stop-color="#f4374c"/>
+      <stop offset="100%" stop-color="#fb7185"/>
+    </linearGradient>
+
+    <!-- Seamless dual-tone corner lobes matching bar endpoint colors exactly -->
+    <linearGradient id="lp-lobe-n" x1="-46" y1="-92" x2="-92" y2="-46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="50%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#fb7185"/>
+    </linearGradient>
+    <linearGradient id="lp-lobe-e" x1="46" y1="-92" x2="92" y2="-46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6d28d9"/>
+      <stop offset="50%" stop-color="#9d174d"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+    <linearGradient id="lp-lobe-s" x1="46" y1="92" x2="92" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="50%" stop-color="#e1487a"/>
+      <stop offset="100%" stop-color="#fb7185"/>
+    </linearGradient>
+    <linearGradient id="lp-lobe-w" x1="-46" y1="92" x2="-92" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6d28d9"/>
+      <stop offset="50%" stop-color="#9d174d"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+
+    <!-- Crossing AO shadow gradients cast directly by upper ribbon onto lower ribbon -->
+    <linearGradient id="lp-ao-x-l" x1="-82" y1="0" x2="-67" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
+    </linearGradient>
+    <linearGradient id="lp-ao-x-r" x1="-25" y1="0" x2="-10" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="lp-ao-x-bl" x1="10" y1="0" x2="25" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
+    </linearGradient>
+    <linearGradient id="lp-ao-x-br" x1="67" y1="0" x2="82" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="lp-ao-y-t" x1="0" y1="-82" x2="0" y2="-67" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
+    </linearGradient>
+    <linearGradient id="lp-ao-y-b" x1="0" y1="-25" x2="0" y2="-10" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="lp-ao-y-bt" x1="0" y1="10" x2="0" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
+    </linearGradient>
+    <linearGradient id="lp-ao-y-bb" x1="0" y1="67" x2="0" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(256, 256) rotate(45)" stroke-linecap="butt" stroke-linejoin="round">
+    <!-- Layer 1: 4 seamless circular outer lobes -->
+    <path d="M -46,-92 A 46,46 0 1 0 -92,-46" stroke="url(#lp-lobe-n)" stroke-width="42"/>
+    <path d="M 92,-46 A 46,46 0 1 0 46,-92" stroke="url(#lp-lobe-e)" stroke-width="42"/>
+    <path d="M 46,92 A 46,46 0 1 0 92,46" stroke="url(#lp-lobe-s)" stroke-width="42"/>
+    <path d="M -92,46 A 46,46 0 1 0 -46,92" stroke="url(#lp-lobe-w)" stroke-width="42"/>
+
+    <!-- Layer 2: Soft white top-bevel highlight inside lobes -->
+    <path d="M -46,-92 A 46,46 0 1 0 -92,-46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
+    <path d="M 92,-46 A 46,46 0 1 0 46,-92" stroke="#ffffff" stroke-opacity="0.10" stroke-width="26"/>
+    <path d="M 46,92 A 46,46 0 1 0 92,46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
+    <path d="M -92,46 A 46,46 0 1 0 -46,92" stroke="#ffffff" stroke-opacity="0.10" stroke-width="26"/>
+
+    <!-- Layer 3: Full straight bars (bottom pass) -->
+    <line x1="-46" y1="-93" x2="-46" y2="93" stroke="url(#lp-bar-l)" stroke-width="42"/>
+    <line x1="46" y1="-93" x2="46" y2="93" stroke="url(#lp-bar-r)" stroke-width="42"/>
+    <line x1="-93" y1="-46" x2="93" y2="-46" stroke="url(#lp-bar-t)" stroke-width="42"/>
+    <line x1="-93" y1="46" x2="93" y2="46" stroke="url(#lp-bar-b)" stroke-width="42"/>
+    <!-- Inner satin highlight along base bars -->
+    <line x1="-46" y1="-93" x2="-46" y2="93" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
+    <line x1="46" y1="-93" x2="46" y2="93" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
+    <line x1="-93" y1="-46" x2="93" y2="-46" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
+    <line x1="-93" y1="46" x2="93" y2="46" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
+
+    <!-- Layer 4: Exact AO shadows cast strictly onto the under-passing ribbons -->
+    <!-- TL (-46,-46): shadows on Crimson T (v=-67..-25) beside Violet L (u=-67..-25) -->
+    <rect x="-82" y="-67" width="15" height="42" fill="url(#lp-ao-x-l)"/>
+    <rect x="-25" y="-67" width="15" height="42" fill="url(#lp-ao-x-r)"/>
+    <!-- TR (+46,-46): shadows on Violet R (u=25..67) beside Crimson T (v=-67..-25) -->
+    <rect x="25" y="-82" width="42" height="15" fill="url(#lp-ao-y-t)"/>
+    <rect x="25" y="-25" width="42" height="15" fill="url(#lp-ao-y-b)"/>
+    <!-- BR (+46,+46): shadows on Crimson B (v=25..67) beside Violet R (u=25..67) -->
+    <rect x="10" y="25" width="15" height="42" fill="url(#lp-ao-x-bl)"/>
+    <rect x="67" y="25" width="15" height="42" fill="url(#lp-ao-x-br)"/>
+    <!-- BL (-46,+46): shadows on Violet L (u=-67..-25) beside Crimson B (v=25..67) -->
+    <rect x="-67" y="10" width="42" height="15" fill="url(#lp-ao-y-bt)"/>
+    <rect x="-67" y="67" width="42" height="15" fill="url(#lp-ao-y-bb)"/>
+
+    <!-- Layer 5: 4 alternating over-crossing bridges (clean, zero hairline seams) -->
+    <!-- TL (-46,-46): Violet L over Crimson T -->
+    <line x1="-46" y1="-69" x2="-46" y2="-23" stroke="url(#lp-bar-l)" stroke-width="42"/>
+    <line x1="-46" y1="-69" x2="-46" y2="-23" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
+    <!-- TR (+46,-46): Crimson T over Violet R -->
+    <line x1="23" y1="-46" x2="69" y2="-46" stroke="url(#lp-bar-t)" stroke-width="42"/>
+    <line x1="23" y1="-46" x2="69" y2="-46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
+    <!-- BR (+46,+46): Violet R over Crimson B -->
+    <line x1="46" y1="23" x2="46" y2="69" stroke="url(#lp-bar-r)" stroke-width="42"/>
+    <line x1="46" y1="23" x2="46" y2="69" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
+    <!-- BL (-46,+46): Crimson B over Violet L -->
+    <line x1="-69" y1="46" x2="-23" y2="46" stroke="url(#lp-bar-b)" stroke-width="42"/>
+    <line x1="-69" y1="46" x2="-23" y2="46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
+  </g>
+</svg>

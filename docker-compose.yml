@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: luix-passport-postgres
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      POSTGRES_DB: ${POSTGRES_DB:-luix_passport}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - passport_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-luix_passport}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  passport:
+    build: .
+    container_name: luix-passport
+    restart: unless-stopped
+    mem_limit: 96m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PASSPORT_PORT:-3011}:3011"
+      - "${PASSPORT_ADMIN_PORT:-3012}:3012"
+    environment:
+      APP_ENV: prod
+      TZ: ${TZ:-UTC}
+      GOMEMLIMIT: 64MiB
+      DB_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-luix_passport}?sslmode=disable
+      APP_SECRET_KEY: ${PASSPORT_SECRET_KEY:?PASSPORT_SECRET_KEY is required}
+      ENDPOINT: ${ENDPOINT:-https://passport.luixtech.com}
+      ADMIN_ENDPOINT: ${PASSPORT_ADMIN_ENDPOINT:-https://passport-admin.luixtech.com}
+      INIT_ADMIN_USERNAME: ${PASSPORT_INIT_ADMIN_USERNAME:-}
+      INIT_ADMIN_PASSWORD: ${PASSPORT_INIT_ADMIN_PASSWORD:-}
+      TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER:-true}
+      SECURE_COOKIES: ${SECURE_COOKIES:-true}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3011/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  passport_pgdata:

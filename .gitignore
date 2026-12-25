@@ -1,0 +1,24 @@
+# Environment variables and local secrets
+.env
+.env.local
+.env.*.local
+
+# Build artifacts and temporary files
+bin/
+dist/
+*.out
+coverage.txt
+*.test
+
+# Frontend dependencies and build output (keep .gitkeep for go:embed builds)
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Reference screenshots containing live data (never commit to public repos)
+docs/screenshots/
+
+# IDE and OS files
+.DS_Store
+.vscode/
+.idea/
