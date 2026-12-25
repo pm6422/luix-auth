@@ -1,155 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 76" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 88" fill="none">
   <defs>
-    
-    <!-- Seamless Royal Violet straight bars -->
-    <linearGradient id="lp-bar-l" x1="-46" y1="-92" x2="-46" y2="92" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8b5cf6"/>
-      <stop offset="50%" stop-color="#7c3aed"/>
-      <stop offset="100%" stop-color="#6d28d9"/>
+    <clipPath id="lpt-clip" clip-rule="evenodd">
+      <path fill-rule="evenodd" d="M 119,400 L 119,205 A 137,137 0 1 1 256,342 L 207,342 L 207,400 A 44,44 0 0 1 119,400 Z M 207,156 L 256,156 A 49,49 0 0 1 256,254 L 207,254 Z"/>
+    </clipPath>
+    <linearGradient id="lpt-bowl-lower" x1="207" y1="342" x2="386" y2="195" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b756d"/>
+      <stop offset="52%" stop-color="#0e9181"/>
+      <stop offset="100%" stop-color="#0a6f6b"/>
     </linearGradient>
-    <linearGradient id="lp-bar-r" x1="46" y1="-92" x2="46" y2="92" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#6d28d9"/>
-      <stop offset="50%" stop-color="#7c3aed"/>
-      <stop offset="100%" stop-color="#8b5cf6"/>
+    <linearGradient id="lpt-shadow-under" x1="295" y1="156" x2="338" y2="274" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#043e3b" stop-opacity="0.56"/>
+      <stop offset="58%" stop-color="#043e3b" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#043e3b" stop-opacity="0"/>
     </linearGradient>
-
-    <!-- Seamless Crimson Coral straight bars -->
-    <linearGradient id="lp-bar-t" x1="-92" y1="-46" x2="92" y2="-46" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#fb7185"/>
-      <stop offset="50%" stop-color="#f4374c"/>
-      <stop offset="100%" stop-color="#e11d48"/>
+    <linearGradient id="lpt-tuck-bottom" x1="207" y1="298" x2="245" y2="298" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#043937" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#043937" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="lp-bar-b" x1="-92" y1="46" x2="92" y2="46" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#e11d48"/>
-      <stop offset="50%" stop-color="#f4374c"/>
-      <stop offset="100%" stop-color="#fb7185"/>
+    <linearGradient id="lpt-fold-upper" x1="207" y1="108" x2="388" y2="264" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0d8f7a"/>
+      <stop offset="50%" stop-color="#15b889"/>
+      <stop offset="100%" stop-color="#34de9f"/>
     </linearGradient>
-
-    <!-- Seamless dual-tone corner lobes matching bar endpoint colors exactly -->
-    <linearGradient id="lp-lobe-n" x1="-46" y1="-92" x2="-92" y2="-46" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8b5cf6"/>
-      <stop offset="50%" stop-color="#a855f7"/>
-      <stop offset="100%" stop-color="#fb7185"/>
+    <linearGradient id="lpt-top-crease" x1="212" y1="112" x2="274" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#054a42" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#054a42" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="lp-lobe-e" x1="46" y1="-92" x2="92" y2="-46" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#6d28d9"/>
-      <stop offset="50%" stop-color="#9d174d"/>
-      <stop offset="100%" stop-color="#e11d48"/>
+    <linearGradient id="lpt-stem-front" x1="126" y1="84" x2="218" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3be4a6"/>
+      <stop offset="52%" stop-color="#1cc98e"/>
+      <stop offset="100%" stop-color="#0dad78"/>
     </linearGradient>
-    <linearGradient id="lp-lobe-s" x1="46" y1="92" x2="92" y2="46" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8b5cf6"/>
-      <stop offset="50%" stop-color="#e1487a"/>
-      <stop offset="100%" stop-color="#fb7185"/>
-    </linearGradient>
-    <linearGradient id="lp-lobe-w" x1="-46" y1="92" x2="-92" y2="46" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#6d28d9"/>
-      <stop offset="50%" stop-color="#9d174d"/>
-      <stop offset="100%" stop-color="#e11d48"/>
-    </linearGradient>
-
-    <!-- Crossing AO shadow gradients cast directly by upper ribbon onto lower ribbon -->
-    <linearGradient id="lp-ao-x-l" x1="-82" y1="0" x2="-67" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
-    </linearGradient>
-    <linearGradient id="lp-ao-x-r" x1="-25" y1="0" x2="-10" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="lp-ao-x-bl" x1="10" y1="0" x2="25" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
-    </linearGradient>
-    <linearGradient id="lp-ao-x-br" x1="67" y1="0" x2="82" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
-    </linearGradient>
-
-    <linearGradient id="lp-ao-y-t" x1="0" y1="-82" x2="0" y2="-67" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
-    </linearGradient>
-    <linearGradient id="lp-ao-y-b" x1="0" y1="-25" x2="0" y2="-10" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="lp-ao-y-bt" x1="0" y1="10" x2="0" y2="25" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0.52"/>
-    </linearGradient>
-    <linearGradient id="lp-ao-y-bb" x1="0" y1="67" x2="0" y2="82" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090514" stop-opacity="0.52"/>
-      <stop offset="100%" stop-color="#090514" stop-opacity="0"/>
-    </linearGradient>
-  
-    <linearGradient id="lp-wordmark" x1="149" y1="235" x2="485" y2="235" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8b5cf6"/>
-      <stop offset="48%" stop-color="#7c3aed"/>
-      <stop offset="100%" stop-color="#f4374c"/>
+    <linearGradient id="lpt-wordmark" x1="149" y1="235" x2="485" y2="235" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="52%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#0d9488"/>
     </linearGradient>
   </defs>
-  <g transform="translate(-4, -3.5) scale(0.162)">
-    <g transform="translate(256, 256) rotate(45)" stroke-linecap="butt" stroke-linejoin="round">
-    <!-- Layer 1: 4 seamless circular outer lobes -->
-    <path d="M -46,-92 A 46,46 0 1 0 -92,-46" stroke="url(#lp-lobe-n)" stroke-width="42"/>
-    <path d="M 92,-46 A 46,46 0 1 0 46,-92" stroke="url(#lp-lobe-e)" stroke-width="42"/>
-    <path d="M 46,92 A 46,46 0 1 0 92,46" stroke="url(#lp-lobe-s)" stroke-width="42"/>
-    <path d="M -92,46 A 46,46 0 1 0 -46,92" stroke="url(#lp-lobe-w)" stroke-width="42"/>
 
-    <!-- Layer 2: Soft white top-bevel highlight inside lobes -->
-    <path d="M -46,-92 A 46,46 0 1 0 -92,-46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
-    <path d="M 92,-46 A 46,46 0 1 0 46,-92" stroke="#ffffff" stroke-opacity="0.10" stroke-width="26"/>
-    <path d="M 46,92 A 46,46 0 1 0 92,46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
-    <path d="M -92,46 A 46,46 0 1 0 -46,92" stroke="#ffffff" stroke-opacity="0.10" stroke-width="26"/>
-
-    <!-- Layer 3: Full straight bars (bottom pass) -->
-    <line x1="-46" y1="-93" x2="-46" y2="93" stroke="url(#lp-bar-l)" stroke-width="42"/>
-    <line x1="46" y1="-93" x2="46" y2="93" stroke="url(#lp-bar-r)" stroke-width="42"/>
-    <line x1="-93" y1="-46" x2="93" y2="-46" stroke="url(#lp-bar-t)" stroke-width="42"/>
-    <line x1="-93" y1="46" x2="93" y2="46" stroke="url(#lp-bar-b)" stroke-width="42"/>
-    <!-- Inner satin highlight along base bars -->
-    <line x1="-46" y1="-93" x2="-46" y2="93" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
-    <line x1="46" y1="-93" x2="46" y2="93" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
-    <line x1="-93" y1="-46" x2="93" y2="-46" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
-    <line x1="-93" y1="46" x2="93" y2="46" stroke="#ffffff" stroke-opacity="0.13" stroke-width="26"/>
-
-    <!-- Layer 4: Exact AO shadows cast strictly onto the under-passing ribbons -->
-    <!-- TL (-46,-46): shadows on Crimson T (v=-67..-25) beside Violet L (u=-67..-25) -->
-    <rect x="-82" y="-67" width="15" height="42" fill="url(#lp-ao-x-l)"/>
-    <rect x="-25" y="-67" width="15" height="42" fill="url(#lp-ao-x-r)"/>
-    <!-- TR (+46,-46): shadows on Violet R (u=25..67) beside Crimson T (v=-67..-25) -->
-    <rect x="25" y="-82" width="42" height="15" fill="url(#lp-ao-y-t)"/>
-    <rect x="25" y="-25" width="42" height="15" fill="url(#lp-ao-y-b)"/>
-    <!-- BR (+46,+46): shadows on Crimson B (v=25..67) beside Violet R (u=25..67) -->
-    <rect x="10" y="25" width="15" height="42" fill="url(#lp-ao-x-bl)"/>
-    <rect x="67" y="25" width="15" height="42" fill="url(#lp-ao-x-br)"/>
-    <!-- BL (-46,+46): shadows on Violet L (u=-67..-25) beside Crimson B (v=25..67) -->
-    <rect x="-67" y="10" width="42" height="15" fill="url(#lp-ao-y-bt)"/>
-    <rect x="-67" y="67" width="42" height="15" fill="url(#lp-ao-y-bb)"/>
-
-    <!-- Layer 5: 4 alternating over-crossing bridges (clean, zero hairline seams) -->
-    <!-- TL (-46,-46): Violet L over Crimson T -->
-    <line x1="-46" y1="-69" x2="-46" y2="-23" stroke="url(#lp-bar-l)" stroke-width="42"/>
-    <line x1="-46" y1="-69" x2="-46" y2="-23" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
-    <!-- TR (+46,-46): Crimson T over Violet R -->
-    <line x1="23" y1="-46" x2="69" y2="-46" stroke="url(#lp-bar-t)" stroke-width="42"/>
-    <line x1="23" y1="-46" x2="69" y2="-46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
-    <!-- BR (+46,+46): Violet R over Crimson B -->
-    <line x1="46" y1="23" x2="46" y2="69" stroke="url(#lp-bar-r)" stroke-width="42"/>
-    <line x1="46" y1="23" x2="46" y2="69" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
-    <!-- BL (-46,+46): Crimson B over Violet L -->
-    <line x1="-69" y1="46" x2="-23" y2="46" stroke="url(#lp-bar-b)" stroke-width="42"/>
-    <line x1="-69" y1="46" x2="-23" y2="46" stroke="#ffffff" stroke-opacity="0.16" stroke-width="26"/>
+  <!-- Origami P Emblem -->
+  <g transform="translate(-14.58, -13.19) scale(0.2234)">
+    <g clip-path="url(#lpt-clip)">
+      <rect x="110" y="60" width="295" height="395" fill="url(#lpt-bowl-lower)"/>
+      <path d="M 207,156 L 260,156 C 338,156 386,216 368,295 L 330,322 C 344,244 316,184 246,166 L 207,166 Z" fill="url(#lpt-shadow-under)"/>
+      <rect x="207" y="254" width="38" height="90" fill="url(#lpt-tuck-bottom)"/>
+      <path d="M 207,156 C 207,108 230,74 268,68.53 A 137,137 0 0 1 362.5,291.2 C 384,246 346,156 256,156 Z" fill="url(#lpt-fold-upper)"/>
+      <path d="M 207,156 C 207,108 230,74 268,68.53 L 296,68.53 C 254,84 232,118 228,156 Z" fill="url(#lpt-top-crease)"/>
+      <path d="M 119,400 L 119,205 A 137,137 0 0 1 268,68.53 C 230,74 207,108 207,156 L 207,400 A 44,44 0 0 1 119,400 Z" fill="url(#lpt-stem-front)"/>
+    </g>
   </g>
-  </g>
-  <g transform="matrix(0.95, 0, 0, 0.95, -55, -184.5)" fill="url(#lp-wordmark)" fill-rule="nonzero">
+
+  <!-- Preserved PASSPORT Geometric Wordmark -->
+  <g transform="translate(-57.48, -191)" fill="url(#lpt-wordmark)" fill-rule="nonzero" stroke="none">
     <path d="M149.48122,210.71312v48.50457h9.68708v-19.37415h6.01983c8.02643,0 14.53061,-6.50418 14.53061,-14.53061c0,-8.02643 -6.50418,-14.59981 -14.53061,-14.59981zM159.16829,230.15646v-9.75627h6.01983c2.62935,0 4.84354,2.21419 4.84354,4.91273c0,2.69854 -2.21419,4.84354 -4.84354,4.84354z"/>
-        <path d="M203.72884,210.71312l-24.70204,48.50457h10.86336l15.01497,-29.47639l13.83868,29.47639h10.72498l-22.90301,-48.50457z"/>
-        <path d="M252.16422,238.73644l0.20758,0.06919c5.05112,1.72983 8.02643,4.1516 8.02643,6.78095c0,1.24548 -1.31467,4.91273 -5.32789,4.91273c-2.145,0 -7.88805,0 -13.00836,-5.46628l-7.05773,6.64257c3.32128,3.52886 7.19611,5.95063 11.5553,7.3345c3.45967,1.0379 6.36579,1.17629 8.51079,1.17629c4.35918,0 8.30321,-1.79903 11.14014,-4.98192c2.42177,-2.69854 3.87483,-6.22741 3.87483,-9.61788c0,-3.45967 -1.31467,-6.71176 -3.80564,-9.4795c-2.49096,-2.69854 -6.08902,-4.84354 -10.72498,-6.43499c-0.41516,-0.13839 -0.83032,-0.27677 -1.38387,-0.41516c-4.42838,-1.10709 -6.15821,-2.49096 -6.22741,-4.98192c-0.06919,-1.59145 0.41516,-2.35258 0.83032,-2.76774c1.24548,-1.31467 3.66725,-1.79903 4.28999,-1.79903c4.2208,0 6.22741,1.31467 9.34111,3.32128l1.72983,1.10709l5.05112,-8.23401l-1.59145,-1.0379c-3.52886,-2.28338 -7.47289,-4.84354 -14.53061,-4.84354c-2.49096,0 -7.68047,1.0379 -11.27852,4.77434c-2.49096,2.62935 -3.73644,6.01983 -3.52886,9.89466c0.20758,4.63596 2.35258,8.3724 6.22741,10.93256c2.76774,1.86822 5.74305,2.62935 7.3345,3.04451z"/>
-        <path d="M293.47268,238.73644l0.20758,0.06919c5.05112,1.72983 8.02643,4.1516 8.02643,6.78095c0,1.24548 -1.31467,4.91273 -5.32789,4.91273c-2.145,0 -7.88805,0 -13.00836,-5.46628l-7.05773,6.64257c3.32128,3.52886 7.19611,5.95063 11.5553,7.3345c3.45967,1.0379 6.36579,1.17629 8.51079,1.17629c4.35918,0 8.30321,-1.79903 11.14014,-4.98192c2.42177,-2.69854 3.87483,-6.22741 3.87483,-9.61788c0,-3.45967 -1.31467,-6.71176 -3.80564,-9.4795c-2.49096,-2.69854 -6.08902,-4.84354 -10.72498,-6.43499c-0.41516,-0.13839 -0.83032,-0.27677 -1.38387,-0.41516c-4.42838,-1.10709 -6.15821,-2.49096 -6.22741,-4.98192c-0.06919,-1.59145 0.41516,-2.35258 0.83032,-2.76774c1.24548,-1.31467 3.66725,-1.79903 4.28999,-1.79903c4.2208,0 6.22741,1.31467 9.34111,3.32128l1.72983,1.10709l5.05112,-8.23401l-1.59145,-1.0379c-3.52886,-2.28338 -7.47289,-4.84354 -14.53061,-4.84354c-2.49096,0 -7.68047,1.0379 -11.27852,4.77434c-2.49096,2.62935 -3.73644,6.01983 -3.52886,9.89466c0.20758,4.63596 2.35258,8.3724 6.22741,10.93256c2.76774,1.86822 5.74305,2.62935 7.3345,3.04451z"/>
-        <path d="M318.86665,210.71312v48.50457h9.68708v-19.37415h6.01983c8.02643,0 14.53061,-6.50418 14.53061,-14.53061c0,-8.02643 -6.50418,-14.59981 -14.53061,-14.59981zM328.55373,230.15646v-9.75627h6.01983c2.62935,0 4.84354,2.21419 4.84354,4.91273c0,2.69854 -2.21419,4.84354 -4.84354,4.84354z"/>
-        <path d="M379.06491,209.8136c-13.83868,0 -25.1172,11.27852 -25.1172,25.1172c0,13.83868 11.27852,25.1172 25.1172,25.1172c13.83868,0 25.1172,-11.27852 25.1172,-25.1172c0,-13.83868 -11.27852,-25.1172 -25.1172,-25.1172zM379.06491,219.77745c8.3724,0 15.15335,6.78095 15.15335,15.15335c0,8.3724 -6.78095,15.15335 -15.15335,15.15335c-8.3724,0 -15.15335,-6.78095 -15.15335,-15.15335c0,-8.3724 6.78095,-15.15335 15.15335,-15.15335z"/>
-        <path d="M430.75238,220.331c2.69854,0 4.84354,2.21419 4.84354,4.91273c0,2.69854 -2.145,4.84354 -4.84354,4.84354h-3.73644v9.68708l9.06433,19.44334h10.30982l-9.61788,-20.75802c5.05112,-2.28338 8.51079,-7.3345 8.51079,-13.21594c0,-8.02643 -6.50418,-14.59981 -14.53061,-14.59981h-18.95899v48.50457h9.68708v-38.8175z"/>
-        <path d="M448.39669,210.71312v9.68708h13.49271v38.8175h9.68708v-38.8175h13.42352v-9.68708z"/>
+    <path d="M203.72884,210.71312l-24.70204,48.50457h10.86336l15.01497,-29.47639l13.83868,29.47639h10.72498l-22.90301,-48.50457z"/>
+    <path d="M252.16422,238.73644l0.20758,0.06919c5.05112,1.72983 8.02643,4.1516 8.02643,6.78095c0,1.24548 -1.31467,4.91273 -5.32789,4.91273c-2.145,0 -7.88805,0 -13.00836,-5.46628l-7.05773,6.64257c3.32128,3.52886 7.19611,5.95063 11.5553,7.3345c3.45967,1.0379 6.36579,1.17629 8.51079,1.17629c4.35918,0 8.30321,-1.79903 11.14014,-4.98192c2.42177,-2.69854 3.87483,-6.22741 3.87483,-9.61788c0,-3.45967 -1.31467,-6.71176 -3.80564,-9.4795c-2.49096,-2.69854 -6.08902,-4.84354 -10.72498,-6.43499c-0.41516,-0.13839 -0.83032,-0.27677 -1.38387,-0.41516c-4.42838,-1.10709 -6.15821,-2.49096 -6.22741,-4.98192c-0.06919,-1.59145 0.41516,-2.35258 0.83032,-2.76774c1.24548,-1.31467 3.66725,-1.79903 4.28999,-1.79903c4.2208,0 6.22741,1.31467 9.34111,3.32128l1.72983,1.10709l5.05112,-8.23401l-1.59145,-1.0379c-3.52886,-2.28338 -7.47289,-4.84354 -14.53061,-4.84354c-2.49096,0 -7.68047,1.0379 -11.27852,4.77434c-2.49096,2.62935 -3.73644,6.01983 -3.52886,9.89466c0.20758,4.63596 2.35258,8.3724 6.22741,10.93256c2.76774,1.86822 5.74305,2.62935 7.3345,3.04451z"/>
+    <path d="M293.47268,238.73644l0.20758,0.06919c5.05112,1.72983 8.02643,4.1516 8.02643,6.78095c0,1.24548 -1.31467,4.91273 -5.32789,4.91273c-2.145,0 -7.88805,0 -13.00836,-5.46628l-7.05773,6.64257c3.32128,3.52886 7.19611,5.95063 11.5553,7.3345c3.45967,1.0379 6.36579,1.17629 8.51079,1.17629c4.35918,0 8.30321,-1.79903 11.14014,-4.98192c2.42177,-2.69854 3.87483,-6.22741 3.87483,-9.61788c0,-3.45967 -1.31467,-6.71176 -3.80564,-9.4795c-2.49096,-2.69854 -6.08902,-4.84354 -10.72498,-6.43499c-0.41516,-0.13839 -0.83032,-0.27677 -1.38387,-0.41516c-4.42838,-1.10709 -6.15821,-2.49096 -6.22741,-4.98192c-0.06919,-1.59145 0.41516,-2.35258 0.83032,-2.76774c1.24548,-1.31467 3.66725,-1.79903 4.28999,-1.79903c4.2208,0 6.22741,1.31467 9.34111,3.32128l1.72983,1.10709l5.05112,-8.23401l-1.59145,-1.0379c-3.52886,-2.28338 -7.47289,-4.84354 -14.53061,-4.84354c-2.49096,0 -7.68047,1.0379 -11.27852,4.77434c-2.49096,2.62935 -3.73644,6.01983 -3.52886,9.89466c0.20758,4.63596 2.35258,8.3724 6.22741,10.93256c2.76774,1.86822 5.74305,2.62935 7.3345,3.04451z"/>
+    <path d="M318.86665,210.71312v48.50457h9.68708v-19.37415h6.01983c8.02643,0 14.53061,-6.50418 14.53061,-14.53061c0,-8.02643 -6.50418,-14.59981 -14.53061,-14.59981zM328.55373,230.15646v-9.75627h6.01983c2.62935,0 4.84354,2.21419 4.84354,4.91273c0,2.69854 -2.21419,4.84354 -4.84354,4.84354z"/>
+    <path d="M379.06491,209.8136c-13.83868,0 -25.1172,11.27852 -25.1172,25.1172c0,13.83868 11.27852,25.1172 25.1172,25.1172c13.83868,0 25.1172,-11.27852 25.1172,-25.1172c0,-13.83868 -11.27852,-25.1172 -25.1172,-25.1172zM379.06491,219.77745c8.3724,0 15.15335,6.78095 15.15335,15.15335c0,8.3724 -6.78095,15.15335 -15.15335,15.15335c-8.3724,0 -15.15335,-6.78095 -15.15335,-15.15335c0,-8.3724 6.78095,-15.15335 15.15335,-15.15335z"/>
+    <path d="M430.75238,220.331c2.69854,0 4.84354,2.21419 4.84354,4.91273c0,2.69854 -2.145,4.84354 -4.84354,4.84354h-3.73644v9.68708l9.06433,19.44334h10.30982l-9.61788,-20.75802c5.05112,-2.28338 8.51079,-7.3345 8.51079,-13.21594c0,-8.02643 -6.50418,-14.59981 -14.53061,-14.59981h-18.95899v48.50457h9.68708v-38.8175z"/>
+    <path d="M448.39669,210.71312v9.68708h13.49271v38.8175h9.68708v-38.8175h13.42352v-9.68708z"/>
   </g>
 </svg>
