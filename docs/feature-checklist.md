@@ -17,7 +17,7 @@
 | **功能范围与 5 期规划** | 已确认（砍掉 8 项冷门/商业化项，其余全复刻） | 按 Phase 1 ~ Phase 5 分阶段推进；**Phase 1 交付即可完整平替现网 Logto（含 M2M）** |
 | **默认 OIDC 签名算法** | **`ES384`** | 已核对 `luix-spring-boot` 默认 `idTokenDecoderFactory` 固定为 `ES384`，`sky-trading` Resource Server 同时支持 `ES384` / `RS256` 及 `typ: at+jwt` / `JWT` |
 | **数据库选型** | **PostgreSQL 18** | 复用 `luix-infra` 共享实例，独立建库（如 `luix_passport`），使用 `pgx/v5 + goose + sqlc`，与 `luix-scheduler` 一致 |
-| **端口与域名形态** | **兼容 Logto 双端口双域名** | `3001` 对外（`/oidc/*` + 登录体验页 + 社交回调，对应 `passport.luixtech.com`），`3002` 管理后台（Console UI + Management API，对应 `passport-admin.luixtech.com`），原位替换 `luix-infra` 的 `logto` 容器 |
+| **端口与域名形态** | **双端口双域名（`3011` / `3012`）** | `3011` 对外（`/oidc/*` + 登录体验页 + 社交回调，对应 `passport.luixtech.com`），`3012` 管理后台（Console UI + Management API，对应 `passport-admin.luixtech.com`），不与原 Logto `3001`/`3002` 冲突，方便并行灰度与切换 |
 | **前端架构与打包方式** | **React + Vite + `@luixtech/ui`** | 遵循 Luix Monochrome-First 与 Solar Icons 规范；登录体验页与管理控制台同仓构建，经 `go:embed` 内嵌单二进制 / 单容器发布 |
 | **旧 Logto 数据迁移** | **内置一次性只读迁移工具** | 如 `luix-passport migrate-logto`，直连现有 Logto PostgreSQL 库只读迁移，支持 `--dry-run` 预演与幂等执行 |
 
@@ -25,7 +25,7 @@
 
 - [x] **功能范围与分期**：已拍板砍掉 8 项冷门功能，其余全部按 5 期规划推进（M2M & API 资源已提进 Phase 1）
 - [x] **数据库选型**：PostgreSQL 18（`pgx/v5 + goose + sqlc`）
-- [x] **端口与域名形态**：双端口双域名（`3001` / `3002`）
+- [x] **端口与域名形态**：双端口双域名（`3011` / `3012`）
 - [x] **前端架构与打包方式**：React + Vite + `@luixtech/ui` + `go:embed` 单二进制发布
 - [x] **现网 Logto 数据迁移**：直连 Logto PG 库做一次性只读迁移
 
@@ -382,3 +382,5 @@
 | 2026-12-25 | 追加录入用户详情 4 个 Tab 与应用级访问控制 4 类规则弹窗共 9 张截图（`36` ~ `44`，当前共归档 **45 张**安全截图），并录入 SMTP 连接器字段结构（原图因含明文密码未入库）；全部 18 个菜单模块及关键细节页已完整收录 |
 | 2026-12-25 | 确认砍掉/简化 8 项冷门与商业化功能，锁定 5 阶段规划；核实 `luix-scheduler` 现网在用 `OAUTH2_CLIENT_CREDENTIALS`（`Authorization: Basic` + `resource` + `scope`）且 `luix-spring-boot` 默认 `ES384` 与 RFC 9068 `at+jwt`，因此将 **#9 API 资源 + M2M 角色/权限绑定与 `at+jwt` 签发** 提进 **Phase 1** |
 | 2026-12-25 | 敲定全部 4 项工程选型：**PostgreSQL 18**（`pgx/v5 + goose + sqlc`）、**兼容 Logto 双端口双域名（`3001`/`3002`）**、**React + Vite + `@luixtech/ui` 经 `go:embed` 单二进制发布**、**内置一次性只读 Logto PG 迁移工具**（保留 `sub`/`client_id`/`client_secret` 实现现网 12 应用零配置平滑切换） |
+| 2026-12-25 | 完成 [architecture.md](./architecture.md) 架构设计文档（双端口拓扑、目录结构、`zitadel/oidc/v3` Storage 与 `/oidc/*` 适配、PostgreSQL 终态 Schema、安全与密钥治理、Logto PG 迁移映射、双入口前端与部署/验收标准） |
+| 2026-12-25 | 将 Luix Passport 默认双端口由 `3001`/`3002` 调整为 **`3011`（对外 `/oidc` 与登录体验页）/ `3012`（管理控制台与 Management API）**，便于与原 Logto 并行验证和平滑切换 |
