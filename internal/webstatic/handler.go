@@ -14,7 +14,7 @@ import (
 //   - If staticDir is non-empty, loads assets from <staticDir>/<subDir> on disk (for dev/hot debugging);
 //   - Otherwise serves from embeddedFS under web/dist/<subDir>;
 //   - Unmatched /api/*, /oidc/*, /callback/*, and /interaction/* requests always return 404 (never fall back to HTML);
-//   - Fingerprinted /assets/* files receive long-lived immutable Cache-Control headers;
+//   - Top-level fingerprinted /assets/* files receive long-lived immutable Cache-Control headers, while nested un-hashed files (e.g. /assets/images/*) receive a short cache TTL;
 //   - All other frontend routes fall back to index.html with Cache-Control: no-cache.
 func NewSPAHandler(embeddedFS fs.FS, staticDir, subDir string) http.Handler {
 	var targetFS fs.FS
@@ -46,8 +46,10 @@ func NewSPAHandler(embeddedFS fs.FS, staticDir, subDir string) http.Handler {
 		clean := strings.TrimPrefix(path.Clean(p), "/")
 		if clean != "" && clean != "." {
 			if info, err := fs.Stat(targetFS, clean); err == nil && !info.IsDir() {
-				if strings.HasPrefix(clean, "assets/") {
+				if path.Dir(clean) == "assets" {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else if strings.HasPrefix(clean, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=300")
 				}
 				fileServer.ServeHTTP(w, r)
 				return

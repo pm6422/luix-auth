@@ -11,8 +11,9 @@ import (
 
 func TestSPAHandlerServingAndFallbacks(t *testing.T) {
 	memFS := fstest.MapFS{
-		"web/dist/experience/index.html":    &fstest.MapFile{Data: []byte("<html>experience</html>")},
-		"web/dist/experience/assets/app.js": &fstest.MapFile{Data: []byte("console.log('ok')")},
+		"web/dist/experience/index.html":                                 &fstest.MapFile{Data: []byte("<html>experience</html>")},
+		"web/dist/experience/assets/app.js":                              &fstest.MapFile{Data: []byte("console.log('ok')")},
+		"web/dist/experience/assets/images/logos/logo-with-text.svg":     &fstest.MapFile{Data: []byte("<svg/>")},
 	}
 
 	h := NewSPAHandler(memFS, "", "experience")
@@ -26,6 +27,20 @@ func TestSPAHandlerServingAndFallbacks(t *testing.T) {
 	}
 	if !strings.Contains(assetRec.Header().Get("Cache-Control"), "immutable") {
 		t.Fatalf("expected immutable Cache-Control, got %q", assetRec.Header().Get("Cache-Control"))
+	}
+
+	// Nested un-hashed static assets (e.g. logos) should not be cached as immutable
+	logoReq := httptest.NewRequest(http.MethodGet, "/assets/images/logos/logo-with-text.svg", nil)
+	logoRec := httptest.NewRecorder()
+	h.ServeHTTP(logoRec, logoReq)
+	if logoRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for logo asset, got %d", logoRec.Code)
+	}
+	if strings.Contains(logoRec.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("expected non-immutable Cache-Control for logo asset, got %q", logoRec.Header().Get("Cache-Control"))
+	}
+	if logoRec.Header().Get("Cache-Control") != "public, max-age=300" {
+		t.Fatalf("expected public, max-age=300 for logo asset, got %q", logoRec.Header().Get("Cache-Control"))
 	}
 
 	// 2. SPA routes should fall back to index.html with no-cache
