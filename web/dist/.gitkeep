@@ -1,0 +1,1 @@
+# 占位文件：确保未构建前端时 //go:embed all:web/dist 仍可正常编译

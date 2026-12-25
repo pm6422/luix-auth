@@ -5,7 +5,7 @@
 
 # Build artifacts and temporary files
 bin/
-dist/
+/dist/
 *.out
 coverage.txt
 *.test
