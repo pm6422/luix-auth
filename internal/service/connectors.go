@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ type ConnectorView struct {
 	ConnectorKey string         `json:"connectorKey"`
 	Category     string         `json:"category"`
 	Name         string         `json:"name"`
+	LogoURL      string         `json:"logoUrl,omitempty"`
+	DarkLogoURL  string         `json:"darkLogoUrl,omitempty"`
 	Config       map[string]any `json:"config"`
 	Enabled      bool           `json:"enabled"`
 	SortOrder    int32          `json:"sortOrder"`
@@ -59,6 +62,8 @@ type SocialConnectorPublic struct {
 	Slug         string `json:"slug"`
 	Name         string `json:"name"`
 	ConnectorKey string `json:"connectorKey"`
+	LogoURL      string `json:"logoUrl,omitempty"`
+	DarkLogoURL  string `json:"darkLogoUrl,omitempty"`
 }
 
 // ConnectorService manages AES-GCM encrypted connector storage, SMTP test delivery, and social login linking policy.
@@ -167,7 +172,7 @@ func (s *ConnectorService) List(ctx context.Context, category string) ([]Connect
 	return out, nil
 }
 
-// ListEnabledSocial returns public metadata (slug, name, connectorKey) for enabled social connectors.
+// ListEnabledSocial returns public metadata (slug, name, connectorKey, optional icon URLs) for enabled social connectors.
 func (s *ConnectorService) ListEnabledSocial(ctx context.Context) ([]SocialConnectorPublic, error) {
 	rows, err := s.queries.ListEnabledSocialConnectors(ctx)
 	if err != nil {
@@ -175,10 +180,13 @@ func (s *ConnectorService) ListEnabledSocial(ctx context.Context) ([]SocialConne
 	}
 	out := make([]SocialConnectorPublic, 0, len(rows))
 	for _, r := range rows {
+		logoURL, darkLogoURL := parseConnectorMetadata(r.Metadata)
 		out = append(out, SocialConnectorPublic{
 			Slug:         r.Slug,
 			Name:         r.Name,
 			ConnectorKey: r.ConnectorKey,
+			LogoURL:      logoURL,
+			DarkLogoURL:  darkLogoURL,
 		})
 	}
 	return out, nil
@@ -408,12 +416,15 @@ func (s *ConnectorService) toMaskedView(r db.Connector) *ConnectorView {
 			maskedCfg = maskSensitiveMap(raw)
 		}
 	}
+	logoURL, darkLogoURL := parseConnectorMetadata(r.Metadata)
 	return &ConnectorView{
 		ID:           r.ID,
 		Slug:         r.Slug,
 		ConnectorKey: r.ConnectorKey,
 		Category:     r.Category,
 		Name:         r.Name,
+		LogoURL:      logoURL,
+		DarkLogoURL:  darkLogoURL,
 		Config:       maskedCfg,
 		Enabled:      r.Enabled,
 		SortOrder:    r.SortOrder,
@@ -474,4 +485,37 @@ func normalizeJSONBytes(raw json.RawMessage) []byte {
 		return []byte("{}")
 	}
 	return []byte(t)
+}
+
+type connectorMetadata struct {
+	LogoURL     string `json:"logoUrl"`
+	DarkLogoURL string `json:"darkLogoUrl"`
+}
+
+func parseConnectorMetadata(raw string) (logoURL, darkLogoURL string) {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return "", ""
+	}
+	var meta connectorMetadata
+	if err := json.Unmarshal([]byte(t), &meta); err != nil {
+		return "", ""
+	}
+	return sanitizeHTTPURL(meta.LogoURL), sanitizeHTTPURL(meta.DarkLogoURL)
+}
+
+func sanitizeHTTPURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if (scheme != "http" && scheme != "https") || parsed.Host == "" {
+		return ""
+	}
+	return trimmed
 }

@@ -8,6 +8,8 @@ export interface SocialConnectorPublic {
   slug: string;
   name: string;
   connectorKey: string;
+  logoUrl?: string;
+  darkLogoUrl?: string;
 }
 
 export interface ExperienceConfig {

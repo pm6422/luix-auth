@@ -3,6 +3,7 @@ package management
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/pm6422/luix-go/web"
@@ -72,7 +73,7 @@ func (s *Server) updateConnector(w http.ResponseWriter, r *http.Request) {
 		Config:    body.Config,
 		Enabled:   body.Enabled,
 		SortOrder: body.SortOrder,
-		Metadata:  rawJSONString(body.Metadata),
+		Metadata:  strings.TrimSpace(string(body.Metadata)),
 	})
 	if err != nil {
 		writeServiceError(w, err)

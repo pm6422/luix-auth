@@ -20,22 +20,17 @@ import {
   LoadingButton,
   PageHeader,
   RequiredFormLabel,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Switch,
+  cn,
   getErrorMessage,
 } from "@luixtech/ui";
 import {
   AddCircleLinear,
-  LetterBoldDuotone,
-  LinkSquareBoldDuotone,
   PenBoldDuotone,
   TrashBin2BoldDuotone,
 } from "solar-icon-set";
 import { toast } from "sonner";
+import { ConnectorIcon } from "@/components/connector-icon";
 import { CopyButton } from "@/components/copy-button";
 import { SegmentedTabs } from "@/components/segmented-tabs";
 import { StatusBadge } from "@/components/status-badge";
@@ -43,6 +38,7 @@ import {
   isValidEmail,
   isValidHttpUrl,
   isValidSmtpHost,
+  optionalHttpUrlSchema,
   optionalTrimmedMax,
   requiredEmailSchema,
   requiredTrimmed,
@@ -51,6 +47,37 @@ import {
 import { connectorsApi, type ConnectorView } from "../api";
 
 const MASK = "••••••••";
+
+const SOCIAL_PROVIDER_OPTIONS = [
+  {
+    key: "google",
+    label: "Google",
+    description: "OIDC + PKCE",
+    defaultName: "Google",
+    defaultSlug: "google",
+  },
+  {
+    key: "github",
+    label: "GitHub",
+    description: "OAuth2",
+    defaultName: "GitHub",
+    defaultSlug: "github",
+  },
+  {
+    key: "generic_oidc",
+    label: "通用 OIDC",
+    description: "自定义 Issuer",
+    defaultName: "Custom OIDC",
+    defaultSlug: "generic_oidc",
+  },
+  {
+    key: "generic_oauth2",
+    label: "通用 OAuth2",
+    description: "自定义端点",
+    defaultName: "Custom OAuth2",
+    defaultSlug: "generic_oauth2",
+  },
+] as const;
 
 function buildConnectorSchema(
   category: "social" | "email",
@@ -62,6 +89,8 @@ function buildConnectorSchema(
       slug: isEditing ? z.string() : slugSchema,
       connectorKey: z.string(),
       enabled: z.boolean(),
+      logoUrl: optionalHttpUrlSchema,
+      darkLogoUrl: optionalHttpUrlSchema,
       clientId: z.string(),
       clientSecret: z.string(),
       issuerUri: z.string(),
@@ -199,6 +228,8 @@ function makeDefaultValues(category: "social" | "email"): ConnectorFormValues {
     slug: category === "social" ? "google" : "smtp",
     connectorKey: category === "social" ? "google" : "smtp",
     enabled: true,
+    logoUrl: "",
+    darkLogoUrl: "",
     clientId: "",
     clientSecret: "",
     issuerUri: "",
@@ -277,6 +308,8 @@ export function ConnectorsPage() {
   });
 
   const connectorKey = form.watch("connectorKey");
+  const watchedLogoUrl = form.watch("logoUrl");
+  const watchedDarkLogoUrl = form.watch("darkLogoUrl");
 
   const { data: items = [], isLoading } = useQuery({
     queryKey: ["connectors", category],
@@ -296,6 +329,8 @@ export function ConnectorsPage() {
       slug: item.slug,
       connectorKey: item.connectorKey,
       enabled: item.enabled,
+      logoUrl: item.logoUrl || "",
+      darkLogoUrl: item.darkLogoUrl || "",
       clientId: String(item.config.clientId || ""),
       clientSecret: String(item.config.clientSecret || ""),
       issuerUri: String(item.config.issuerUri || ""),
@@ -316,12 +351,20 @@ export function ConnectorsPage() {
   const saveMutation = useMutation({
     mutationFn: (values: ConnectorFormValues) => {
       const payloadConfig = buildConfigPayload(category, values);
+      const metadata =
+        category === "social"
+          ? {
+              logoUrl: values.logoUrl.trim(),
+              darkLogoUrl: values.darkLogoUrl.trim(),
+            }
+          : undefined;
       if (editing) {
         return connectorsApi.update(editing.id, {
           name: values.name.trim(),
           config: payloadConfig,
           enabled: values.enabled,
           sortOrder: editing.sortOrder,
+          ...(metadata ? { metadata } : {}),
         });
       }
       return connectorsApi.create({
@@ -331,6 +374,7 @@ export function ConnectorsPage() {
         name: values.name.trim(),
         config: payloadConfig,
         enabled: values.enabled,
+        ...(metadata ? { metadata } : {}),
       });
     },
     onSuccess: async () => {
@@ -410,11 +454,14 @@ export function ConnectorsPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="size-10 rounded-xl bg-muted/60 flex items-center justify-center shrink-0 text-foreground">
-                      {item.category === "email" ? (
-                        <LetterBoldDuotone size={20} />
-                      ) : (
-                        <LinkSquareBoldDuotone size={20} />
-                      )}
+                      <ConnectorIcon
+                        connectorKey={item.connectorKey}
+                        category={item.category}
+                        logoUrl={item.logoUrl}
+                        darkLogoUrl={item.darkLogoUrl}
+                        name={item.name}
+                        size="md"
+                      />
                     </div>
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2">
@@ -528,53 +575,54 @@ export function ConnectorsPage() {
                   control={form.control}
                   name="connectorKey"
                   render={({ field }) => (
-                    <FormItem className="space-y-1.5">
+                    <FormItem className="space-y-2">
                       <FormLabel className="text-xs font-medium">
                         连接器类型
                       </FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={(v) => {
-                          field.onChange(v);
-                          form.setValue("slug", v);
-                          form.setValue(
-                            "name",
-                            v === "google"
-                              ? "Google"
-                              : v === "github"
-                                ? "GitHub"
-                                : v === "generic_oidc"
-                                  ? "Custom OIDC"
-                                  : "Custom OAuth2",
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {SOCIAL_PROVIDER_OPTIONS.map((opt) => {
+                          const active = field.value === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                field.onChange(opt.key);
+                                form.setValue("slug", opt.defaultSlug);
+                                form.setValue("name", opt.defaultName);
+                                form.clearErrors([
+                                  "issuerUri",
+                                  "authorizationEndpoint",
+                                  "tokenEndpoint",
+                                  "userInfoEndpoint",
+                                ]);
+                              }}
+                              className={cn(
+                                "flex items-center gap-3 rounded-xl border p-2.5 text-left transition-colors cursor-pointer",
+                                active
+                                  ? "border-foreground/70 bg-accent text-accent-foreground"
+                                  : "border-border/50 bg-muted/20 text-foreground hover:bg-accent/50",
+                              )}
+                            >
+                              <span className="size-9 rounded-lg bg-background/80 flex items-center justify-center shrink-0">
+                                <ConnectorIcon
+                                  connectorKey={opt.key}
+                                  size="md"
+                                />
+                              </span>
+                              <span className="min-w-0">
+                                <span className="block text-xs font-semibold truncate">
+                                  {opt.label}
+                                </span>
+                                <span className="block text-[10px] text-muted-foreground truncate">
+                                  {opt.description}
+                                </span>
+                              </span>
+                            </button>
                           );
-                          form.clearErrors([
-                            "issuerUri",
-                            "authorizationEndpoint",
-                            "tokenEndpoint",
-                            "userInfoEndpoint",
-                          ]);
-                        }}
-                      >
-                        <FormControl>
-                          <SelectTrigger className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="google">
-                            Google (OIDC + PKCE)
-                          </SelectItem>
-                          <SelectItem value="github">
-                            GitHub (OAuth2)
-                          </SelectItem>
-                          <SelectItem value="generic_oidc">
-                            通用 OIDC
-                          </SelectItem>
-                          <SelectItem value="generic_oauth2">
-                            通用 OAuth2
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
+                        })}
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -959,6 +1007,71 @@ export function ConnectorsPage() {
                       </div>
                     )}
                   />
+                </div>
+              )}
+
+              {category === "social" && (
+                <div className="space-y-3 pt-2 border-t border-border/40">
+                  <div className="flex items-center gap-3">
+                    <div className="size-9 rounded-xl bg-muted/60 flex items-center justify-center shrink-0 text-foreground">
+                      <ConnectorIcon
+                        connectorKey={connectorKey}
+                        logoUrl={watchedLogoUrl}
+                        darkLogoUrl={watchedDarkLogoUrl}
+                        size="md"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium">
+                        自定义图标（可选）
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        留空时自动使用内置默认图标。
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="logoUrl"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <FormLabel className="text-xs font-medium">
+                            浅色图标 URL
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="https://example.com/icon.svg"
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="darkLogoUrl"
+                      render={({ field, fieldState }) => (
+                        <FormItem className="space-y-1.5">
+                          <FormLabel className="text-xs font-medium">
+                            深色图标 URL
+                          </FormLabel>
+                          <FormControl>
+                            <Input
+                              placeholder="留空回退浅色或内置图标"
+                              aria-invalid={fieldState.invalid}
+                              className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
                 </div>
               )}
 

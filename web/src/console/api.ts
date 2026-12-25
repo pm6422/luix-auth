@@ -144,6 +144,8 @@ export interface ConnectorView {
   connectorKey: string;
   category: "social" | "email";
   name: string;
+  logoUrl?: string;
+  darkLogoUrl?: string;
   config: Record<string, unknown>;
   enabled: boolean;
   sortOrder: number;
@@ -492,6 +494,7 @@ export const connectorsApi = {
     config: Record<string, unknown>;
     enabled: boolean;
     sortOrder?: number;
+    metadata?: Record<string, unknown>;
   }): Promise<ConnectorView> => {
     const { data } = await http.post<ConnectorView>(
       "/api/v1/connectors",
@@ -506,6 +509,7 @@ export const connectorsApi = {
       config: Record<string, unknown>;
       enabled: boolean;
       sortOrder?: number;
+      metadata?: Record<string, unknown>;
     },
   ): Promise<ConnectorView> => {
     const { data } = await http.put<ConnectorView>(
