@@ -22,7 +22,11 @@ services:
       - TZ=${TZ:-UTC}
       - APP_ENV=prod
       - GOMEMLIMIT=${GOMEMLIMIT:-64MiB}
-      - DB_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-luix_passport}?sslmode=disable
+      - POSTGRES_HOST=${POSTGRES_HOST:-postgres}
+      - POSTGRES_PORT=${POSTGRES_PORT:-5432}
+      - POSTGRES_DB=${POSTGRES_DB:-luix_passport}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       - APP_SECRET_KEY=${PASSPORT_SECRET_KEY:?PASSPORT_SECRET_KEY is required}
       - ENDPOINT=${ENDPOINT:-https://passport.luixtech.com}
       - ADMIN_ENDPOINT=${PASSPORT_ADMIN_ENDPOINT:-https://passport-admin.luixtech.com}

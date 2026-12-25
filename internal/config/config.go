@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -89,7 +90,27 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 
 	dbURL := get("DB_URL", "")
 	if dbURL == "" {
-		problems = append(problems, "DB_URL is required")
+		pgHost := get("POSTGRES_HOST", "")
+		pgPass := get("POSTGRES_PASSWORD", "")
+		if pgPass != "" || pgHost != "" {
+			if pgHost == "" {
+				pgHost = "postgres"
+			}
+			pgPort := get("POSTGRES_PORT", "5432")
+			pgDB := get("POSTGRES_DB", "luix_passport")
+			pgUser := get("POSTGRES_USER", "postgres")
+			pgSSLMode := get("POSTGRES_SSLMODE", "disable")
+			u := &url.URL{
+				Scheme:   "postgres",
+				User:     url.UserPassword(pgUser, pgPass),
+				Host:     net.JoinHostPort(pgHost, pgPort),
+				Path:     "/" + pgDB,
+				RawQuery: url.Values{"sslmode": {pgSSLMode}}.Encode(),
+			}
+			dbURL = u.String()
+		} else {
+			problems = append(problems, "DB_URL is required")
+		}
 	}
 
 	secretRaw := get("APP_SECRET_KEY", "")

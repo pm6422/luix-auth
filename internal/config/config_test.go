@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,34 @@ func TestLoadValidationErrors(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Errorf("expected error to mention %q, got: %s", want, msg)
 		}
+	}
+}
+
+func TestLoadDiscretePostgresWithSpecialCharsPassword(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	rawPass := "p@ss:w#rd/?%123"
+	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"POSTGRES_HOST":     "postgres",
+		"POSTGRES_PORT":     "5432",
+		"POSTGRES_DB":       "luix_passport",
+		"POSTGRES_USER":     "postgres",
+		"POSTGRES_PASSWORD": rawPass,
+		"APP_SECRET_KEY":    key,
+		"ENDPOINT":          "https://auth.luixtech.com",
+		"ADMIN_ENDPOINT":    "https://auth-admin.luixtech.com",
+	}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	parsed, err := url.Parse(cfg.DBURL)
+	if err != nil {
+		t.Fatalf("failed to parse constructed DB_URL: %v", err)
+	}
+	if parsed.Host != "postgres:5432" {
+		t.Fatalf("expected host postgres:5432, got %q", parsed.Host)
+	}
+	gotPass, ok := parsed.User.Password()
+	if !ok || gotPass != rawPass {
+		t.Fatalf("expected password %q, got %q (ok=%v)", rawPass, gotPass, ok)
 	}
 }
