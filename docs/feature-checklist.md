@@ -44,7 +44,7 @@
 | 传统网页应用（Traditional Web） | `oauth2-proxy`（Adminer） | Traditional Web 机密客户端 + **PKCE (`S256`)**、`openid email profile` |
 | 传统网页应用（Traditional Web） | `dozzle` | Logto 特色 **`roles` scope** → 在 Token / UserInfo 返回 `roles` 数组声明（例如 `dozzle_all`） |
 | 传统网页应用（Traditional Web） | `cloudflare-access`、`arcane`、`openlist`、`alist`、`passport-client` | 标准 OIDC Traditional Web 接入（切换时需核对各自回调地址与 scope） |
-| 机器对机器（M2M） | `M2M` | **现网在用**：`luix-scheduler` 通过 `OAUTH2_CLIENT_CREDENTIALS`（`Authorization: Basic` + `grant_type=client_credentials` + `resource` + `scope`）向 `/oidc/token` 换取 RFC 9068 `at+jwt`（`ES384`）令牌调用 `sky-trading` 等后端服务；同时已绑定内置 `Logto Management API access` 角色（scope `all`） |
+| 机器对机器（M2M） | `M2M` | **现网在用**：`luix-scheduler` 通过 `OAUTH2_CLIENT_CREDENTIALS`（`Authorization: Basic` + `grant_type=client_credentials` + `resource` + `scope`）向 `/oidc/token` 换取 RFC 9068 `at+jwt`（`ES384`）令牌调用 `sky-trading` 等后端服务；同时已绑定内置 `Logto Management API access` 角色（scope `all`）。凭据中的 `resource` 为内置的 `https://default.logto.app/api`（已确认），该标识符必须原样保留 |
 | 前端 SPA 测试客户端 | `@logto/react` / 标准 OIDC SPA | Public Client（无 `client_secret`）+ PKCE + CORS 跨域白名单 |
 
 ### 2.2 现网实际已启用的关键特性（截图实测）
@@ -68,6 +68,7 @@
 - [ ] `/oidc/session/end`（RP-Initiated Logout，校验 `post_logout_redirect_uri`）
 - [ ] `/oidc/token/revocation`（令牌吊销）
 - [ ] `/oidc/token/introspection`（令牌内省，按需）
+- [ ] `/callback/{connectorId}`（社交登录回调，不在 `/oidc` 下；已登记在 Google 控制台，路径与连接器 ID 都不能变）
 
 ---
 
@@ -350,7 +351,7 @@
 
 | 阶段 | 达成里程碑 | 涵盖功能模块 |
 | --- | --- | --- |
-| **Phase 1（MVP）** | **100% 满足 Luix 全家桶现网需求，可正式替换 Logto（含 M2M）** | **OIDC/OAuth 2.1 底座**（`zitadel/oidc/v3`、`/oidc` 全套端点、`ES384` 默认 + `RS256`、PKCE `S256`、Refresh Token 70% 轮换/14 天、`client_credentials` + RFC 8707 `resource` + RFC 9068 `at+jwt`、RP-Logout、Revocation）；**#3 全部应用**（Web/SPA/Native/M2M、多密钥、品牌化、用户/角色规则）；**#4 登录与账户**（全局品牌+预览、账号密码、Google 社交登录+自动关联、注册开关）；**#6 连接器**（SMTP 8 模板+测试发送、Google/GitHub、通用 OAuth2/OIDC）；**#8 安全**（基础密码策略+防爆破锁定）；**#9 API 资源**（内置 Management API + 自定义 API 资源/Permissions）；**#10 角色**（用户角色+M2M 角色+API 权限+`roles` scope）；**#13 用户管理**（CRUD/禁用/`email_verified`/重置密码/社交解绑/角色/资料/Custom Data）；**#15 自定义 JWT**（ID Token 声明开关）；**#18 租户设置**（SSO 会话 TTL 14 天、`ES384` 私钥/Cookie 密钥轮换、管理员登录与成员） |
+| **Phase 1（MVP）** | **100% 满足 Luix 全家桶现网需求，可正式替换 Logto（含 M2M）** | **OIDC/OAuth 2.1 底座**（`zitadel/oidc/v3`、`/oidc` 全套端点、`ES384` 默认 + `RS256`、PKCE `S256`、Refresh Token 70% 轮换/14 天、`client_credentials` + RFC 8707 `resource` + RFC 9068 `at+jwt`、RP-Logout、Revocation）；**#3 全部应用**（Web/SPA/Native/M2M、多密钥、品牌化、用户/角色规则）；**#4 登录与账户**（全局品牌+预览、账号密码、Google 社交登录+自动关联（仅限双方邮箱均已验证）、注册开关；自助注册限社交登录与用户名，邮箱注册随 Phase 2 验证码开放）；**#6 连接器**（SMTP 8 模板+测试发送、Google/GitHub、通用 OAuth2/OIDC）；**#8 安全**（基础密码策略+防爆破锁定）；**#9 API 资源**（内置 Management API + 自定义 API 资源/Permissions）；**#10 角色**（用户角色+M2M 角色+API 权限+`roles` scope）；**#13 用户管理**（CRUD/禁用/`email_verified`/重置密码/社交解绑/角色/资料/Custom Data）；**#15 自定义 JWT**（ID Token 声明开关）；**#18 租户设置**（SSO 会话 TTL 14 天、`ES384` 私钥/Cookie 密钥轮换、管理员登录与成员） |
 | **Phase 2（安全与可观测性）** | **生产级完备安全与运维体验** | **#4 登录与账户**（邮箱验证码无密码登录/注册、忘记密码、资料收集、条款/支持内容、多语言、用户名策略、未知会话重定向）；**#5 MFA**（TOTP+邮件验证码+Passkeys/WebAuthn+10 备份码+策略+可信设备 30 天）；**#8 安全**（完整密码策略/泄露库检测、Turnstile+Cap 验证码、阻止列表/Gmail 规范化、自定义锁定与验证码 TTL/重试）；**#13 用户管理**（活跃会话管理/踢下线、可信设备、用户日志）；**#17 审计日志**；**#1 开始上手 & #2 仪表盘** |
 | **Phase 3（平台扩展）** | **完整自助中心与开发者集成** | **#4 账户中心 & Account API**（预构建 UI 页、细粒度字段权限、Step-up 10 分钟窗口）；**#13 PAT**（个人访问令牌）；**#15 自定义 JWT**（Access/M2M Token 安全表达式 Claims + 在线调试）；**#16 Webhooks**（非组织事件订阅、HMAC-SHA256、异步重试队列、投递历史与重放） |
 | **Phase 4（多租户组织）** | **B2B Organizations 完整能力** | **#11 组织模板**（组织角色/权限）；**#12 组织**（CRUD/成员/邀请/JIT/Organization Token）；联动补全应用规则（组织/组织角色）、用户详情组织 Tab、组织 MFA 提示、组织 Webhook 事件 |
@@ -360,12 +361,14 @@
 
 内置只读迁移子命令（如 `luix-passport migrate-logto`），直连现有 Logto PostgreSQL 库并写入 `luix_passport` 新库，确保 12 个现网应用**零 `.env` 改动、零 `client_id` / `client_secret` 更换、零用户 `oidc_sub` 变化**：
 
-- **用户**：保留原 `id` 作为 OIDC `sub`，迁移邮箱（含 `email_verified`）、用户名、昵称、头像、密码哈希（兼容原格式校验，并在下次登录时平滑升级）、社交身份绑定 `identities`、禁用状态、`custom_data`、`profile`、注册应用
+- **用户**：保留原 `id` 作为 OIDC `sub`，迁移邮箱（Logto 没有 `email_verified` 字段，邮箱非空即视为已验证，迁移时写 `true`）、用户名、昵称、头像、密码哈希（兼容 Argon2i / Argon2id / bcrypt，并在下次登录时平滑升级；其余格式需重置密码）、社交身份绑定 `identities`、禁用状态、`custom_data`、`profile`、注册应用
 - **应用与凭据**：保留原 `app_id`（`client_id`）及全部多密钥 `client_secret`（含过期时间）、Redirect URIs、Post Sign-out URIs、CORS 来源、自定义数据、刷新令牌轮换/有效期配置、应用级品牌化配置、应用级访问控制规则（用户 / 用户角色）
 - **API 资源、权限与角色**：内置 `Management API` 与自定义 API 资源、Permissions/Scopes、用户角色（如 `dozzle_all`）、M2M 角色（如 `Logto Management API access`）及其用户/应用/权限绑定关系
 - **连接器**：SMTP 邮件连接器（含 8 种邮件模板）与 Google 社交连接器（迁移至新库后自动用主密钥加密存储）
 - **登录体验与全局配置**：全局品牌设置、注册/登录方式开关、ID Token 声明开关（如 `roles` 等）
-- **安全与可回滚保障**：源库全程只读、绝不修改原 `logto` 库；支持 `--dry-run` 预演统计与幂等重跑（`UPSERT`），切换异常时可直接切回原 Logto 容器
+- **签名密钥**：沿用 Logto 当前的 OIDC 私钥与 `kid`，保证切换和回滚时旧 ID Token 仍可用于退出登录；稳定后再轮换
+- **租户范围**：只迁移 `default` 租户，不迁移 `admin` 租户（Logto 控制台自身的账号与应用）
+- **安全与可回滚保障**：源库全程只读、绝不修改原 `logto` 库；支持 `--dry-run` 预演统计与幂等重跑（`UPSERT`），切换异常时可直接切回原 Logto 容器（切换后新增的数据不会回写到 Logto）
 
 ---
 
@@ -384,3 +387,6 @@
 | 2026-12-25 | 敲定全部 4 项工程选型：**PostgreSQL 18**（`pgx/v5 + goose + sqlc`）、**兼容 Logto 双端口双域名（`3001`/`3002`）**、**React + Vite + `@luixtech/ui` 经 `go:embed` 单二进制发布**、**内置一次性只读 Logto PG 迁移工具**（保留 `sub`/`client_id`/`client_secret` 实现现网 12 应用零配置平滑切换） |
 | 2026-12-25 | 完成 [architecture.md](./architecture.md) 架构设计文档（双端口拓扑、目录结构、`zitadel/oidc/v3` Storage 与 `/oidc/*` 适配、PostgreSQL 终态 Schema、安全与密钥治理、Logto PG 迁移映射、双入口前端与部署/验收标准） |
 | 2026-12-25 | 将 Luix Passport 默认双端口由 `3001`/`3002` 调整为 **`3011`（对外 `/oidc` 与登录体验页）/ `3012`（管理控制台与 Management API）**，便于与原 Logto 并行验证和平滑切换 |
+| 2026-12-25 | 对照 `zitadel/oidc/v3` `v3.56.0` 与 Logto `v1.47.0` 源码复核架构文档并修正：M2M 的 `resource` / `at+jwt` / `scope` 改由 `op.Server` 覆写实现；补充 `ES384` 验签配置、SSO 交互入口与浏览器绑定；迁移只取 `default` 租户，并**改为沿用 Logto 签名私钥**（原方案为新生成）；保留 Management API 标识符与社交回调地址；会话拆分为 `scs` 表与业务表 |
+| 2026-12-25 | 确认 3 项：**沿用 Logto 签名私钥**（稳定后再轮换）；**Phase 1 不开放邮箱注册**（仅社交登录与用户名注册，邮箱注册随 Phase 2 验证码开放）；`luix-scheduler` 凭据的 `resource` 为 `https://default.logto.app/api`，迁移后原样保留 |
+| 2026-12-25 | 复核用户修订后的架构文档并微调 2 处 Schema 细节（迁入 `signing_keys.id` 保留 Logto 原 `kid`、`users.registered_app_id` 外键 `ON DELETE SET NULL`）；在 `architecture.md` 第 10 节补充 3 层左移测试时机（Slice A~E）与代码质量门禁 |
