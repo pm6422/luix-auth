@@ -86,6 +86,7 @@ func TestLoadDiscretePostgresWithSpecialCharsPassword(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	rawPass := "p@ss:w#rd/?%123"
 	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"APP_ENV":           "prod",
 		"POSTGRES_HOST":     "postgres",
 		"POSTGRES_PORT":     "5432",
 		"POSTGRES_DB":       "luix_passport",
@@ -108,5 +109,51 @@ func TestLoadDiscretePostgresWithSpecialCharsPassword(t *testing.T) {
 	gotPass, ok := parsed.User.Password()
 	if !ok || gotPass != rawPass {
 		t.Fatalf("expected password %q, got %q (ok=%v)", rawPass, gotPass, ok)
+	}
+}
+
+func TestLoadAliasesAndDatabaseURLFallback(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"DATABASE_URL":                 "postgres://u:p@localhost:5432/luix_passport?sslmode=disable",
+		"PASSPORT_SECRET_KEY":          key,
+		"ENDPOINT":                     "https://auth.luixtech.com",
+		"PASSPORT_ADMIN_ENDPOINT":      "https://auth-admin.luixtech.com",
+		"PASSPORT_INIT_ADMIN_USERNAME": "rootadmin",
+		"PASSPORT_INIT_ADMIN_PASSWORD": "StrongPassword!9",
+	}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DBURL == "" || cfg.AdminEndpoint != "https://auth-admin.luixtech.com" {
+		t.Fatalf("unexpected alias resolution: db=%q admin=%q", cfg.DBURL, cfg.AdminEndpoint)
+	}
+	if cfg.InitAdminUsername != "rootadmin" || cfg.InitAdminPassword != "StrongPassword!9" {
+		t.Fatalf("unexpected init admin alias values: user=%q", cfg.InitAdminUsername)
+	}
+}
+
+func TestLoadDevPostgresHostResolvesToLocalhostOutsideDocker(t *testing.T) {
+	if inDocker() {
+		t.Skip("running inside Docker container")
+	}
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"APP_ENV":           "dev",
+		"POSTGRES_HOST":     "postgres",
+		"POSTGRES_PASSWORD": "devpassword",
+		"APP_SECRET_KEY":    key,
+		"ENDPOINT":          "http://localhost:3011",
+		"ADMIN_ENDPOINT":    "http://localhost:3012",
+	}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	parsed, err := url.Parse(cfg.DBURL)
+	if err != nil {
+		t.Fatalf("parse DBURL: %v", err)
+	}
+	if parsed.Host != "localhost:5432" {
+		t.Fatalf("expected localhost:5432 in dev outside Docker, got %q", parsed.Host)
 	}
 }

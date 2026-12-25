@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -57,7 +58,11 @@ func run(ctx context.Context, cmd string) error {
 	}
 	banner.InitLogger(cfg.LogLevel)
 
-	pool, err := db.NewPool(ctx, cfg.DBURL)
+	maxConns := int32(10)
+	if cfg.AppEnv == "prod" {
+		maxConns = 5
+	}
+	pool, err := db.NewPoolWithMaxConns(ctx, cfg.DBURL, maxConns)
 	if err != nil {
 		return err
 	}
@@ -218,6 +223,14 @@ func serve(
 		}
 	}()
 
+	banner.LogStartup(banner.StartupInfo{
+		AppName:  "luix-passport",
+		Port:     cfg.Port,
+		Profiles: cfg.AppEnv,
+		AuthMode: "oidc-provider",
+		LogLevel: cfg.LogLevel,
+	})
+
 	// In local dev mode, reuse luix-go/dev.ViteLauncher to start both frontend HMR servers (aligned with luix-scheduler).
 	if cfg.AppEnv != "prod" && cfg.DevViteEnabled {
 		expVite := dev.NewViteLauncher(dev.ViteConfig{
@@ -244,10 +257,19 @@ func serve(
 		return err
 	case <-ctx.Done():
 		slog.Info("Shutting down HTTP servers...")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = publicSrv.Shutdown(shutdownCtx)
-		_ = adminSrv.Shutdown(shutdownCtx)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = publicSrv.Shutdown(shutdownCtx)
+		}()
+		go func() {
+			defer wg.Done()
+			_ = adminSrv.Shutdown(shutdownCtx)
+		}()
+		wg.Wait()
 		slog.Info("Stopped HTTP servers.")
 		return nil
 	}

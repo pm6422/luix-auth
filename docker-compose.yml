@@ -35,7 +35,7 @@ services:
       - TRUST_PROXY_HEADER=${TRUST_PROXY_HEADER:-true}
       - SECURE_COOKIES=${SECURE_COOKIES:-true}
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3011/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3011/healthz"]
       interval: 15s
       timeout: 5s
       retries: 3

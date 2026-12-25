@@ -88,13 +88,27 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 
 	var problems []string
 
-	dbURL := get("DB_URL", "")
+	appEnv := strings.ToLower(get("APP_ENV", "dev"))
+	defaultVite := "false"
+	if appEnv != "prod" {
+		defaultVite = "true"
+	}
+	devViteEnabled, err := parseBool(get("DEV_VITE_ENABLED", defaultVite), "DEV_VITE_ENABLED")
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+
+	dbURL := get("DB_URL", get("DATABASE_URL", ""))
 	if dbURL == "" {
 		pgHost := get("POSTGRES_HOST", "")
 		pgPass := get("POSTGRES_PASSWORD", "")
 		if pgPass != "" || pgHost != "" {
 			if pgHost == "" {
 				pgHost = "postgres"
+			}
+			// Match luix-scheduler: resolve Compose hostname "postgres" to localhost outside Docker in local dev.
+			if appEnv != "prod" && pgHost == "postgres" && !inDocker() {
+				pgHost = "localhost"
 			}
 			pgPort := get("POSTGRES_PORT", "5432")
 			pgDB := get("POSTGRES_DB", "luix_passport")
@@ -113,7 +127,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
-	secretRaw := get("APP_SECRET_KEY", "")
+	secretRaw := get("APP_SECRET_KEY", get("PASSPORT_SECRET_KEY", ""))
 	var secretBytes []byte
 	if secretRaw == "" {
 		problems = append(problems, "APP_SECRET_KEY is required")
@@ -131,7 +145,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		problems = append(problems, err.Error())
 	}
 
-	adminEndpoint := strings.TrimRight(get("ADMIN_ENDPOINT", ""), "/")
+	adminEndpoint := strings.TrimRight(get("ADMIN_ENDPOINT", get("PASSPORT_ADMIN_ENDPOINT", "")), "/")
 	if err := validateHTTPURL("ADMIN_ENDPOINT", adminEndpoint); err != nil {
 		problems = append(problems, err.Error())
 	}
@@ -157,16 +171,6 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		problems = append(problems, err.Error())
 	}
 
-	appEnv := strings.ToLower(get("APP_ENV", "dev"))
-	defaultVite := "false"
-	if appEnv != "prod" {
-		defaultVite = "true"
-	}
-	devViteEnabled, err := parseBool(get("DEV_VITE_ENABLED", defaultVite), "DEV_VITE_ENABLED")
-	if err != nil {
-		problems = append(problems, err.Error())
-	}
-
 	if len(problems) > 0 {
 		return Config{}, fmt.Errorf("config: invalid configuration: %s", strings.Join(problems, "; "))
 	}
@@ -181,8 +185,8 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AdminPort:         adminPort,
 		TrustProxyHeader:  trustProxy,
 		SecureCookies:     secureCookies,
-		InitAdminUsername: get("INIT_ADMIN_USERNAME", ""),
-		InitAdminPassword: get("INIT_ADMIN_PASSWORD", ""),
+		InitAdminUsername: get("INIT_ADMIN_USERNAME", get("PASSPORT_INIT_ADMIN_USERNAME", "")),
+		InitAdminPassword: get("INIT_ADMIN_PASSWORD", get("PASSPORT_INIT_ADMIN_PASSWORD", "")),
 		LogLevel:          strings.ToLower(get("LOG_LEVEL", "info")),
 		StaticDir:         get("STATIC_DIR", ""),
 		AppEnv:            appEnv,
@@ -230,4 +234,9 @@ func parseBool(raw, name string) (bool, error) {
 		return false, fmt.Errorf("%s must be a boolean", name)
 	}
 	return b, nil
+}
+
+func inDocker() bool {
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
 }

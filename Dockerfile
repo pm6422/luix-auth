@@ -1,8 +1,8 @@
 # Stage 1: Build dual React SPAs (experience + console)
 FROM node:22-alpine AS ui-builder
 WORKDIR /ui
-COPY web/package.json web/package-lock.json* ./
-RUN npm ci || npm install
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
 COPY web/ ./
 RUN npm run build
 
@@ -38,6 +38,6 @@ ENV APP_ENV=prod \
 EXPOSE 3011 3012
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3011/healthz || exit 1
+  CMD wget -q -O /dev/null http://127.0.0.1:3011/healthz || exit 1
 
 ENTRYPOINT ["/app/luix-passport", "serve"]
