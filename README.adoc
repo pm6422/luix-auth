@@ -6,10 +6,6 @@ This project provides a standard authorization server based on https://datatrack
 == Code Repository
 https://github.com/pm6422/luix-auth
 
-[[snapshots]]
-== Snapshots
-image::images/demo.gif[]
-
 [[features]]
 == Features
 
