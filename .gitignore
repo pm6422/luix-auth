@@ -48,7 +48,7 @@ nb-configuration.xml
 
 # Misc
 pom.xml.bak
-luix-passport-server/node
+luix-auth-server/node
 
 /node_modules/.package-lock.json
 

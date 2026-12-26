@@ -1,0 +1,133 @@
+# ===================================================================
+# Spring Boot configuration.
+#
+# This configuration is overridden by profile-specific settings
+# (e.g., application-dev.yml for the "dev" profile).
+# Full reference is available at:
+# https://docs.spring.io/spring-boot/appendix/application-properties
+# =================================================================== 
+server:
+  port: 4003
+management: # Management http server configuration, used by ManagementServerProperties
+  endpoints:
+    web:
+      base-path: /management
+      exposure:
+        include:
+          - configprops
+          - env
+          - info
+          - health
+          - beans
+          - mappings
+          - httptrace
+          - shutdown
+          - auditevents
+          - scheduledtasks
+          - loggers
+          - prometheus
+          - threaddump
+          - liquibase
+          - luixopenapigroups
+  endpoint:
+    health:
+      show-details: always
+      access: unrestricted
+spring:
+  application:
+    name: luix-auth-client
+  profiles:
+    # The commented value for `active` can be replaced with valid spring profiles to load.
+    # Otherwise, it will be filled in by maven when building the WAR file
+    # Either way, it can be overridden by `--spring.profiles.active` value passed in the commandline or `-Dspring.profiles.active` set in `JAVA_OPTS`
+    active: test
+  thymeleaf:
+    cache: false
+  banner:
+    location: classpath:config/banner-company.txt
+  security:
+    oauth2:
+      client:
+        provider:
+          spring:
+            issuer-uri: http://localhost:4001
+        registration:
+          messaging-client-oidc:
+            provider: spring
+            client-id: messaging-client
+            client-name: messaging-client-oidc
+            client-secret: secret
+            authorization-grant-type: authorization_code
+            redirect-uri: "http://127.0.0.1:4003/login/oauth2/code/{registrationId}"
+            scope: openid, profile
+          messaging-client-client-credentials:
+            provider: spring
+            client-id: messaging-client
+            client-name: messaging-client-client-credentials
+            client-secret: secret
+            authorization-grant-type: client_credentials
+            scope: message:read
+          messaging-client-authorization-code:
+            provider: spring
+            client-id: messaging-client
+            client-name: messaging-client-authorization-code
+            client-secret: secret
+            authorization-grant-type: authorization_code
+            redirect-uri: "http://127.0.0.1:4003/authorized"
+            scope: message:read
+          messaging-client-device-code:
+            provider: spring
+            client-id: device-messaging-client
+            client-name: messaging-client-device-code
+            client-authentication-method: none
+            authorization-grant-type: urn:ietf:params:oauth:grant-type:device_code
+            scope: message:read, message:write
+logging:
+  level:
+    root: INFO
+    '[org.springframework.web]': INFO
+    '[org.jooq.tools.LoggerListener]': DEBUG
+    '[org.springframework.security]': DEBUG
+    '[org.springframework.security.oauth2]': DEBUG
+springdoc: # https://springdoc.org/#migrating-from-springfox
+  api-docs:
+    enabled: true
+  show-actuator: true
+  swagger-ui:
+    tags-sorter: alpha
+# ===================================================================
+# Luix framework specific properties
+# ===================================================================
+luix:
+  api-docs:
+    api-include-pattern: /api/**
+    open-api-include-pattern: /open-api/**
+    management-include-pattern: /management/**
+    api-title: Luix Auth Client API
+    open-api-title: Luix Auth Client API
+    management-title: Luix Auth Client Management API
+    version: ${spring.application.name}
+    terms-of-service-url:
+    contact-name: Louis
+    contact-url:
+    contact-email: louis@luixtech.com
+    license: Unlicensed
+    license-url:
+  aop-logging:
+    enabled: true
+    method-blacklist-mode: false
+  elapsed-time-logging:
+    enabled: true
+    slow-execution-threshold: 300 # unit: ms
+  ribbon:
+    # comma separated a list of profiles to show ribbon on the GUI
+    display-on-active-profiles: dev,test,demo
+# ===================================================================
+# Application specific properties
+# ===================================================================
+application:
+  url:
+    auth-server-url: http://localhost:4001
+    resource-server-url: http://localhost:4002
+    oauth-server-messages: ${application.url.auth-server-url}/api/accounts/oauth2-server-messages
+    resource-server-messages: ${application.url.resource-server-url}/api/resource-server-messages

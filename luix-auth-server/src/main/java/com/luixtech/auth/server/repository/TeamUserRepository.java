@@ -1,0 +1,17 @@
+package com.luixtech.auth.server.repository;
+
+import com.luixtech.auth.server.domain.TeamUser;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+
+public interface TeamUserRepository extends JpaRepository<TeamUser, String> {
+
+    List<TeamUser> findByTeamId(String teamId);
+
+    void deleteByTeamId(String teamId);
+
+    java.util.Optional<TeamUser> findByTeamIdAndUserId(String teamId, String userId);
+
+    List<TeamUser> findByUserId(String userId);
+}

@@ -5,7 +5,7 @@ services:
     image: postgres:18
     container_name: postgresql
     volumes:
-      - ~/volumes/luix-passport/db/postgresql/:/var/lib/postgresql/
+      - ~/volumes/luix-auth/db/postgresql/:/var/lib/postgresql/
     environment:
       - TZ=UTC
       - POSTGRES_USER=postgres

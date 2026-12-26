@@ -8,16 +8,16 @@
         <relativePath/>
     </parent>
     <groupId>com.luixtech</groupId>
-    <artifactId>luix-passport</artifactId>
+    <artifactId>luix-auth</artifactId>
     <version>${revision}</version>
     <packaging>pom</packaging>
-    <name>luix-passport</name>
+    <name>luix-auth</name>
     <description>This project provides you a standard auth2 server and client configuration powered by Spring Boot 4 with the ability to authenticate login and using PostgresSQL DB as datastore.</description>
     <modules>
-        <module>luix-passport-dependencies-bom</module>
-        <module>luix-passport-server</module>
-        <module>luix-passport-resource-server</module>
-        <module>luix-passport-client</module>
+        <module>luix-auth-dependencies-bom</module>
+        <module>luix-auth-server</module>
+        <module>luix-auth-resource-server</module>
+        <module>luix-auth-client</module>
     </modules>
     <properties>
         <java.version>25</java.version>

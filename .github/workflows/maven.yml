@@ -35,8 +35,8 @@ jobs:
         with:
           url: '${{ vars.NTFY_URL }}'
           topic: '${{ vars.NTFY_TOPIC }}'
-          title: '✅ Build succeeded: luix passport'
-          icon: 'https://raw.githubusercontent.com/pm6422/pm6422/main/assets/images/logo/luix-passport.png'
+          title: '✅ Build succeeded: luix auth'
+          icon: 'https://raw.githubusercontent.com/pm6422/luix-auth/main/luix-auth-server/frontend/public/assets/images/logos/logo-round.png'
 
       - name: Send failure notification
         uses: niniyas/ntfy-action@master
@@ -44,4 +44,4 @@ jobs:
         with:
           url: '${{ vars.NTFY_URL }}'
           topic: '${{ vars.NTFY_TOPIC }}'
-          title: '❌ Build failed: luix passport'
+          title: '❌ Build failed: luix auth'
