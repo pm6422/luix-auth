@@ -90,10 +90,10 @@ export default function InstallationPage() {
               </p>
               <div className="bg-muted/50 p-4 rounded-lg">
                 <pre className="text-sm text-muted-foreground">
-                  git clone https://github.com/luix-tech/luix-passport.git
+                  git clone https://github.com/pm6422/luix-auth.git
                 </pre>
                 <pre className="text-sm text-muted-foreground mt-2">
-                  cd luix-passport
+                  cd luix-auth
                 </pre>
                 <pre className="text-sm text-muted-foreground mt-2">
                   docker-compose up -d

@@ -1,14 +1,10 @@
-= Luix Passport
+= Luix Auth
 
 This project provides a standard authorization server based on https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-07#section-1.1[OAuth 2.1 Authorization Server], featuring a resource server and client configuration powered by Spring Authorization Server and Spring Boot 4. It supports traditional credentials login as well as social login integrations.
 
-[[website]]
-== Official Website
-https://passport.luixtech.com
-
 [[repository]]
 == Code Repository
-https://github.com/pm6422/luix-passport
+https://github.com/pm6422/luix-auth
 
 [[snapshots]]
 == Snapshots
