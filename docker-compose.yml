@@ -1,0 +1,54 @@
+services:
+  luix-auth-ui:
+    image: ghcr.io/pm6422/luix-auth-ui:latest
+    container_name: luix-auth-ui
+    labels:
+      luix.logs.icon: ${APP_URL}/favicon.svg
+    restart: always
+    ports:
+      - "3050:80"
+    environment:
+      - TZ=${TZ:-UTC}
+    depends_on:
+      luix-auth-api:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "pidof nginx || exit 1" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  luix-auth-api:
+    image: ghcr.io/pm6422/luix-auth-api:latest
+    container_name: luix-auth-api
+    labels:
+      luix.logs.icon: ${APP_URL}/favicon.svg
+    restart: always
+    environment:
+      - TZ=${TZ:-UTC}
+      - SPRING_PROFILES_ACTIVE=prod
+      - SERVER_PORT=3051
+      - JAVA_OPTS=-Xms16m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=24m -XX:MaxDirectMemorySize=16m -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:TieredStopAtLevel=1 -XX:+UseCompactObjectHeaders -Xss256k -Dio.netty.allocator.numDirectArenas=1 -Dio.netty.allocator.numHeapArenas=1 -Dio.netty.allocator.maxOrder=3 -XX:+ExitOnOutOfMemoryError
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-luix_auth}?stringtype=unspecified
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      - APP_URL=${APP_URL:?APP_URL is required}
+      - APP_SECRET_KEY=${APP_SECRET_KEY:?APP_SECRET_KEY is required}
+      - INIT_ADMIN_USERNAME=${INIT_ADMIN_USERNAME:-admin}
+      - INIT_ADMIN_PASSWORD=${INIT_ADMIN_PASSWORD:-}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-}
+      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-}
+    healthcheck:
+      test: [ "CMD-SHELL", "nc -z localhost 3051 || exit 1" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+networks:
+  default:
+    name: luixtech-net
+    external: true

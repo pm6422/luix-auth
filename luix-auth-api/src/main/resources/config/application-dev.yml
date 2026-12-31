@@ -1,0 +1,30 @@
+# ===================================================================
+# Spring Boot configuration for the "dev" profile.
+# ===================================================================
+spring:
+    config:
+        # APP_SECRET_KEY, INIT_ADMIN_* and the optional settings from the .env file in the project root
+        import:
+            - optional:file:.env[.properties]
+            - optional:file:../.env[.properties]
+    datasource:
+        url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/luix_auth?stringtype=unspecified}
+        driver-class-name: org.postgresql.Driver
+        username: ${SPRING_DATASOURCE_USERNAME:postgres}
+        password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    devtools:
+        restart:
+            enabled: true
+# ===================================================================
+# Application specific properties
+# ===================================================================
+application:
+    url:
+        appUrl: http://localhost:3055
+
+luix:
+    dev:
+        vite:
+            enabled: ${DEV_VITE_ENABLED:true}
+            dir: luix-auth-ui
+            port: 3055

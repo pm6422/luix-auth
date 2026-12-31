@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icon-512.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Luix Auth" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Luix Auth</title>
+    <meta name="author" content="LuixTech" />
+    <meta name="application-name" content="Luix Auth" />
+    <meta name="theme-color" content="#171717" />
+    <script>
+      (function () {
+        var theme = localStorage.getItem("ui-theme") || "dark";
+        var isDark =
+          theme === "dark" ||
+          (theme === "system" &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.add(isDark ? "dark" : "light");
+      })();
+    </script>
+  </head>
+  <body class="bg-background text-foreground antialiased min-h-dvh">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

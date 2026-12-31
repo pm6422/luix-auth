@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.6.xsd"
+        objectQuotingStrategy="QUOTE_ALL_OBJECTS">
+
+    <property name="now" value="current_timestamp" dbms="postgresql"/>
+    <property name="datetime_type" value="TIMESTAMP WITH TIME ZONE" dbms="postgresql"/>
+
+    <!-- =================================================================== -->
+    <!-- 1. Users                                                           -->
+    <!-- =================================================================== -->
+    <changeSet id="00001-users" author="luix-auth">
+        <createTable tableName="app_user" remarks="People who can sign in">
+            <column name="id" type="VARCHAR(36)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="username" type="VARCHAR(64)" remarks="Lower case">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uk_app_user_username"/>
+            </column>
+            <column name="email" type="VARCHAR(255)" remarks="Lower case">
+                <constraints unique="true" uniqueConstraintName="uk_app_user_email"/>
+            </column>
+            <column name="name" type="VARCHAR(100)"/>
+            <column name="picture" type="TEXT"/>
+            <column name="password_hash" type="VARCHAR(255)" remarks="Null when only Google or GitHub is used"/>
+            <column name="role" type="VARCHAR(20)" remarks="ROLE_ADMIN or ROLE_USER">
+                <constraints nullable="false"/>
+            </column>
+            <column name="enabled" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="time_zone_id" type="VARCHAR(100)"/>
+            <column name="time_format_id" type="VARCHAR(10)"/>
+            <column name="last_login_at" type="${datetime_type}"/>
+            <column name="created_at" type="${datetime_type}" defaultValueComputed="${now}">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="${datetime_type}" defaultValueComputed="${now}">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createTable tableName="user_identity" remarks="Google and GitHub accounts of the users">
+            <column name="id" type="VARCHAR(36)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="VARCHAR(36)">
+                <constraints nullable="false" foreignKeyName="fk_user_identity_user_id" referencedTableName="app_user" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="provider" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="subject" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="${datetime_type}" defaultValueComputed="${now}">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createIndex indexName="uk_user_identity_provider_subject" tableName="user_identity" unique="true">
+            <column name="provider"/>
+            <column name="subject"/>
+        </createIndex>
+
+        <createIndex indexName="idx_user_identity_user_id" tableName="user_identity">
+            <column name="user_id"/>
+        </createIndex>
+
+        <createTable tableName="login_attempt" remarks="Failed sign-ins, to stop password guessing">
+            <column name="login_key" type="VARCHAR(300)" remarks="User ID, or the text that was entered">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="attempt_count" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_attempt_at" type="${datetime_type}">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- =================================================================== -->
+    <!-- 2. Applications and signing keys                                   -->
+    <!-- =================================================================== -->
+    <changeSet id="00002-applications" author="luix-auth">
+        <createTable tableName="application" remarks="Applications that sign in with Luix Auth">
+            <column name="id" type="VARCHAR(36)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="VARCHAR(100)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uk_application_client_id"/>
+            </column>
+            <column name="client_secret_hash" type="VARCHAR(255)"/>
+            <column name="name" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="description" type="VARCHAR(500)"/>
+            <column name="type" type="VARCHAR(20)" remarks="WEB, SPA or M2M">
+                <constraints nullable="false"/>
+            </column>
+            <column name="redirect_uris" type="TEXT[]" defaultValueComputed="'{}'">
+                <constraints nullable="false"/>
+            </column>
+            <column name="post_logout_redirect_uris" type="TEXT[]" defaultValueComputed="'{}'">
+                <constraints nullable="false"/>
+            </column>
+            <column name="api_resources" type="TEXT[]" defaultValueComputed="'{}'" remarks="Audience of the access tokens">
+                <constraints nullable="false"/>
+            </column>
+            <column name="enabled" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="${datetime_type}" defaultValueComputed="${now}">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="${datetime_type}" defaultValueComputed="${now}">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+
+        <createTable tableName="signing_key" remarks="Keys that sign the tokens">
+            <column name="id" type="VARCHAR(36)" remarks="Key ID in the token header">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="private_key" type="TEXT" remarks="JWK, encrypted with APP_SECRET_KEY">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="${datetime_type}" defaultValueComputed="${now}">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- =================================================================== -->
+    <!-- 3. Tables of Spring Authorization Server and Spring Session        -->
+    <!-- =================================================================== -->
+    <changeSet id="00003-spring" author="luix-auth">
+        <createTable tableName="oauth2_authorization" remarks="Issued codes and tokens">
+            <column name="id" type="VARCHAR(100)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="registered_client_id" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="principal_name" type="VARCHAR(200)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="authorization_grant_type" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="authorized_scopes" type="VARCHAR(1000)"/>
+            <column name="attributes" type="TEXT"/>
+            <column name="state" type="VARCHAR(500)"/>
+            <column name="authorization_code_value" type="TEXT"/>
+            <column name="authorization_code_issued_at" type="${datetime_type}"/>
+            <column name="authorization_code_expires_at" type="${datetime_type}"/>
+            <column name="authorization_code_metadata" type="TEXT"/>
+            <column name="access_token_value" type="TEXT"/>
+            <column name="access_token_issued_at" type="${datetime_type}"/>
+            <column name="access_token_expires_at" type="${datetime_type}"/>
+            <column name="access_token_metadata" type="TEXT"/>
+            <column name="access_token_type" type="VARCHAR(100)"/>
+            <column name="access_token_scopes" type="VARCHAR(1000)"/>
+            <column name="oidc_id_token_value" type="TEXT"/>
+            <column name="oidc_id_token_issued_at" type="${datetime_type}"/>
+            <column name="oidc_id_token_expires_at" type="${datetime_type}"/>
+            <column name="oidc_id_token_metadata" type="TEXT"/>
+            <column name="refresh_token_value" type="TEXT"/>
+            <column name="refresh_token_issued_at" type="${datetime_type}"/>
+            <column name="refresh_token_expires_at" type="${datetime_type}"/>
+            <column name="refresh_token_metadata" type="TEXT"/>
+            <column name="user_code_value" type="TEXT"/>
+            <column name="user_code_issued_at" type="${datetime_type}"/>
+            <column name="user_code_expires_at" type="${datetime_type}"/>
+            <column name="user_code_metadata" type="TEXT"/>
+            <column name="device_code_value" type="TEXT"/>
+            <column name="device_code_issued_at" type="${datetime_type}"/>
+            <column name="device_code_expires_at" type="${datetime_type}"/>
+            <column name="device_code_metadata" type="TEXT"/>
+        </createTable>
+
+        <createIndex indexName="idx_oauth2_authorization_principal_name" tableName="oauth2_authorization">
+            <column name="principal_name"/>
+        </createIndex>
+
+        <createIndex indexName="idx_oauth2_authorization_registered_client_id" tableName="oauth2_authorization">
+            <column name="registered_client_id"/>
+        </createIndex>
+
+        <createTable tableName="spring_session" remarks="Browser sessions">
+            <column name="primary_id" type="CHAR(36)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="session_id" type="CHAR(36)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="creation_time" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_access_time" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="max_inactive_interval" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expiry_time" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="principal_name" type="VARCHAR(100)"/>
+        </createTable>
+
+        <createIndex indexName="idx_spring_session_session_id" tableName="spring_session" unique="true">
+            <column name="session_id"/>
+        </createIndex>
+
+        <createIndex indexName="idx_spring_session_expiry_time" tableName="spring_session">
+            <column name="expiry_time"/>
+        </createIndex>
+
+        <createIndex indexName="idx_spring_session_principal_name" tableName="spring_session">
+            <column name="principal_name"/>
+        </createIndex>
+
+        <createTable tableName="spring_session_attributes" remarks="Content of the browser sessions">
+            <column name="session_primary_id" type="CHAR(36)">
+                <constraints primaryKey="true" nullable="false" foreignKeyName="fk_spring_session_attributes" referencedTableName="spring_session" referencedColumnNames="primary_id" deleteCascade="true"/>
+            </column>
+            <column name="attribute_name" type="VARCHAR(200)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="attribute_bytes" type="BYTEA">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+</databaseChangeLog>

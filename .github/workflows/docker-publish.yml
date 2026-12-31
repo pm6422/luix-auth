@@ -1,0 +1,265 @@
+name: Build and Push Docker Image
+
+on:
+  push:
+    branches: [ "main" ]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - '.env.example'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  # -------------------------------------------------------------
+  # Step 0: Detect changed paths
+  # -------------------------------------------------------------
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ steps.filter.outputs.ui }}
+      api: ${{ steps.filter.outputs.api }}
+      start_time: ${{ steps.timer.outputs.start_time }}
+    steps:
+      - name: Start timer
+        id: timer
+        run: |
+          START_TIME=$(date +%s)
+          echo "start_time=$START_TIME" >> $GITHUB_OUTPUT
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Filter changed paths
+        uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            ui:
+              - 'luix-auth-ui/**'
+              - '.github/workflows/docker-publish.yml'
+            api:
+              - 'luix-auth-api/**'
+              - 'pom.xml'
+              - '.github/workflows/docker-publish.yml'
+
+  # -------------------------------------------------------------
+  # Step 1: Build and push Frontend UI image (luix-auth-ui)
+  # -------------------------------------------------------------
+  ui:
+    needs: changes
+    if: ${{ needs.changes.outputs.ui == 'true' || github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Prepare version
+        id: vars
+        run: |
+          if [[ "${{ github.event_name }}" == "release" ]]; then
+            VERSION=${{ github.event.release.tag_name }}
+          else
+            VERSION=latest
+          fi
+          IMAGE_PATH=$(echo "${{ github.repository_owner }}/luix-auth-ui" | tr '[:upper:]' '[:lower:]')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "image_path=$IMAGE_PATH" >> $GITHUB_OUTPUT
+          echo "image=ghcr.io/$IMAGE_PATH:$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push UI image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./luix-auth-ui
+          push: true
+          tags: ghcr.io/${{ steps.vars.outputs.image_path }}:${{ steps.vars.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # -------------------------------------------------------------
+  # Step 2: Build and push Java API image (luix-auth-api)
+  # -------------------------------------------------------------
+  api:
+    needs: changes
+    if: ${{ needs.changes.outputs.api == 'true' || github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Prepare version
+        id: vars
+        run: |
+          if [[ "${{ github.event_name }}" == "release" ]]; then
+            VERSION=${{ github.event.release.tag_name }}
+          else
+            VERSION=latest
+          fi
+          IMAGE_PATH=$(echo "${{ github.repository_owner }}/luix-auth-api" | tr '[:upper:]' '[:lower:]')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "image_path=$IMAGE_PATH" >> $GITHUB_OUTPUT
+          echo "image=ghcr.io/$IMAGE_PATH:$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Run tests and package Java API JAR
+        run: ./mvnw package -B
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push API image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./luix-auth-api
+          push: true
+          tags: ghcr.io/${{ steps.vars.outputs.image_path }}:${{ steps.vars.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # -------------------------------------------------------------
+  # Step 3: Deploy and notify (after at least one build succeeds)
+  # -------------------------------------------------------------
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [changes, ui, api]
+    if: |
+      always() &&
+      (needs.ui.result == 'success' || needs.api.result == 'success') &&
+      needs.ui.result != 'failure' && needs.api.result != 'failure' &&
+      needs.ui.result != 'cancelled' && needs.api.result != 'cancelled'
+    steps:
+      - name: Set pipeline start time
+        run: echo "START_TIME=${{ needs.changes.outputs.start_time }}" >> $GITHUB_ENV
+
+      - name: Trigger Arcane Webhook for Deployment
+        env:
+          ARCANE_WEBHOOK_URL: ${{ secrets.ARCANE_WEBHOOK_URL }}
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          if [[ -z "$ARCANE_WEBHOOK_URL" ]]; then
+            echo "ARCANE_WEBHOOK_URL secret is not set; skipping Arcane webhook trigger."
+            exit 0
+          fi
+          echo "Triggering Arcane Webhook..."
+          curl -fsS -X POST "$ARCANE_WEBHOOK_URL"
+          if [[ -n "$APP_URL" ]]; then
+            echo "Waiting for service readiness and warming icon cache..."
+            sleep 5
+            for i in $(seq 1 15); do
+              if curl -fsS -o /dev/null --max-time 3 "${APP_URL%/}/icon-512.png"; then
+                echo "Service & icon ready."
+                break
+              fi
+              sleep 2
+            done
+          fi
+
+      - name: Notify ntfy on Success
+        if: success()
+        env:
+          NTFY_CI_URL: ${{ secrets.NTFY_CI_URL }}
+          APP_URL: ${{ secrets.APP_URL }}
+          UI_IMAGE: ${{ needs.ui.outputs.image }}
+          API_IMAGE: ${{ needs.api.outputs.image }}
+        run: |
+          if [[ -z "$NTFY_CI_URL" ]]; then
+            echo "NTFY_CI_URL secret is not set; skipping ntfy notification."
+            exit 0
+          fi
+          CURL_ARGS=(
+            -fsS
+            -H "Title: Build & Deploy Success"
+            -H "Priority: default"
+            -H "Tags: green_circle"
+          )
+          if [[ -n "$APP_URL" ]]; then
+            CURL_ARGS+=(
+              -H "Icon: ${APP_URL%/}/icon-512.png"
+              -H "Actions: view, Open Luix Auth, ${APP_URL%/}"
+            )
+          fi
+          IMAGE_LINES=""
+          for img in "$UI_IMAGE" "$API_IMAGE"; do
+            if [[ -n "$img" ]]; then
+              IMAGE_LINES+="Image: ${img}"$'\n'
+            fi
+          done
+          curl "${CURL_ARGS[@]}" --data-binary @- "$NTFY_CI_URL" <<EOF
+          ${IMAGE_LINES}Arcane deployment triggered.
+          Duration: $(( ($(date +%s) - START_TIME) / 60 ))m $(( ($(date +%s) - START_TIME) % 60 ))s
+          EOF
+
+  # -------------------------------------------------------------
+  # Step 4: Notify on any build or deployment failure
+  # -------------------------------------------------------------
+  notify-failure:
+    runs-on: ubuntu-latest
+    needs: [changes, ui, api, deploy]
+    if: |
+      always() &&
+      (needs.changes.result == 'failure' || needs.ui.result == 'failure' || needs.api.result == 'failure' || needs.deploy.result == 'failure')
+    steps:
+      - name: Notify ntfy on Failure
+        env:
+          NTFY_CI_URL: ${{ secrets.NTFY_CI_URL }}
+          APP_URL: ${{ secrets.APP_URL }}
+          START_TIME: ${{ needs.changes.outputs.start_time }}
+        run: |
+          if [[ -z "$NTFY_CI_URL" ]]; then
+            echo "NTFY_CI_URL secret is not set; skipping ntfy notification."
+            exit 0
+          fi
+          if [[ -n "$START_TIME" ]]; then
+            DURATION="$(( ($(date +%s) - START_TIME) / 60 ))m $(( ($(date +%s) - START_TIME) % 60 ))s"
+          else
+            DURATION="N/A"
+          fi
+          CURL_ARGS=(
+            -fsS
+            -H "Title: Build & Deploy Failed"
+            -H "Priority: high"
+            -H "Tags: red_circle"
+            -H "Actions: view, View Logs, ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          )
+          if [[ -n "$APP_URL" ]]; then
+            CURL_ARGS+=(-H "Icon: ${APP_URL%/}/icon-512.png")
+          fi
+          curl "${CURL_ARGS[@]}" --data-binary @- "$NTFY_CI_URL" <<EOF
+          Build or deployment failed.
+          Duration: ${DURATION}
+          Check GitHub Actions logs for details.
+          EOF

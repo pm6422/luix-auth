@@ -1,56 +1,28 @@
-#
-# Project specific excludes
-#
-
-
-#
-# Default excludes
-#
-
-# Binaries
-*.7z
-*.dmg
-*.gz
-*.iso
-*.jar
-*.rar
-*.tar
-*.zip
-*.war
-*.ear
-*.sar
-*.class
-
-# Maven 
+# Maven
 target/
+*.jar
 
-# IntelliJ project files 
+# Frontend (Node / Vite)
+node_modules/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+
+# IDE
+.idea/
 *.iml
 *.iws
 *.ipr
-.idea/
-
-# Eclipse project file
-.settings/
+.vscode/*
 .classpath
 .project
+.settings/
 
-# NetBeans specific
-nbproject/private/
-nbbuild/
-nbdist/
-nbactions.xml
-nb-configuration.xml
-
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
 
 # OS
 .DS_Store
-
-# Misc
-pom.xml.bak
-luix-auth-server/node
-
-/node_modules/.package-lock.json
-
-# VS Code
-.vscode/
+Thumbs.db

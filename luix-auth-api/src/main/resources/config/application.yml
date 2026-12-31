@@ -1,0 +1,98 @@
+# ===================================================================
+# Spring Boot configuration.
+#
+# This configuration is overridden by profile-specific settings
+# (e.g., application-dev.yml for the "dev" profile).
+# Full reference is available at:
+# https://docs.spring.io/spring-boot/appendix/application-properties
+# ===================================================================
+management: # Management http server configuration, used by ManagementServerProperties
+    endpoints:
+        web:
+            base-path: /management
+            exposure:
+                include:
+                - health
+                - metrics
+    endpoint:
+        health:
+            show-details: never
+spring:
+    application:
+        name: luix-auth
+    profiles:
+        # It can be overridden by `--spring.profiles.active` value passed in the commandline or `-Dspring.profiles.active` set in `JAVA_OPTS`
+        active: dev
+    banner:
+        location: classpath:config/banner-company.txt
+    jooq:
+        sql-dialect: postgres
+    datasource:
+        type: com.zaxxer.hikari.HikariDataSource
+        hikari:
+            poolName: Hikari
+            auto-commit: true
+            maximum-pool-size: 15
+            minimum-idle: 5
+            connection-timeout: 30000
+            idle-timeout: 300000
+            max-lifetime: 1800000
+    liquibase:
+        change-log: classpath:config/liquibase/master.xml
+    session:
+        jdbc:
+            # Liquibase creates the tables
+            initialize-schema: never
+    threads:
+        virtual:
+            enabled: true
+server:
+    port: ${SERVER_PORT:3051}
+    servlet:
+        session:
+            timeout: ${SESSION_TIMEOUT_DAYS:30}d
+            cookie:
+                name: LUIX_AUTH_SESSION
+                max-age: ${SESSION_TIMEOUT_DAYS:30}d
+                http-only: true
+                same-site: lax
+                # By default it follows whether the request used HTTPS
+                secure: ${COOKIE_SECURE:}
+logging:
+    level:
+        root: INFO
+        "[org.springframework.boot.devtools.autoconfigure]": INFO
+        "[org.apache]": WARN
+        "[sun.rmi]": WARN
+        "[jdk.event.security]": ERROR
+springdoc:
+    api-docs:
+        enabled: true
+    swagger-ui:
+        tags-sorter: alpha
+# ===================================================================
+# Luix starter
+# ===================================================================
+luix:
+    crypto:
+        encryption-key: ${APP_SECRET_KEY}
+        encoding: URL_SAFE
+    oidc:
+        # For applications that sign in elsewhere. Here it would reject the ID tokens of Google.
+        enabled: false
+# ===================================================================
+# Application specific properties
+# ===================================================================
+application:
+    url:
+        appUrl: ${APP_URL}
+    initAdmin:
+        username: ${INIT_ADMIN_USERNAME:}
+        password: ${INIT_ADMIN_PASSWORD:}
+    social:
+        google:
+            clientId: ${GOOGLE_CLIENT_ID:}
+            clientSecret: ${GOOGLE_CLIENT_SECRET:}
+        github:
+            clientId: ${GITHUB_CLIENT_ID:}
+            clientSecret: ${GITHUB_CLIENT_SECRET:}

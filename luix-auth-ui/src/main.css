@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@luixtech/ui/styles.css";
+@source "../node_modules/@luixtech/ui/dist";
+
+@theme {
+  --color-brand: #7c3aed;
+}

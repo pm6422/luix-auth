@@ -1,0 +1,24 @@
+# ===================================================================
+# Spring Boot configuration for the "prod" profile.
+# ===================================================================
+server:
+    forward-headers-strategy: framework
+    tomcat:
+        max-connections: 128
+        threads:
+            max: 12
+spring:
+    datasource:
+        url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/luix_auth?stringtype=unspecified}
+        driver-class-name: org.postgresql.Driver
+        username: ${SPRING_DATASOURCE_USERNAME:postgres}
+        password: ${SPRING_DATASOURCE_PASSWORD:}
+        hikari:
+            maximum-pool-size: 6
+            minimum-idle: 1
+            idle-timeout: 120000
+springdoc:
+    api-docs:
+        enabled: false
+    swagger-ui:
+        enabled: false
