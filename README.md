@@ -9,6 +9,12 @@ Small self-hosted sign-in service for your own applications, built with Spring A
 
 There is no self-registration: an administrator creates the users. Google and GitHub accounts can sign in when a user has the same verified email address.
 
+![Signing in to an application](docs/images/sign-in.png)
+
+![Applications](docs/images/applications.png)
+
+![Users](docs/images/users.png)
+
 ## Modules
 
 | Module | Purpose |
