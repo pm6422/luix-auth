@@ -13,6 +13,7 @@ import {
   DataTableColumnHeader,
   DataTableFacetedFilter,
   type CrudColumnDef,
+  useClientCrudTable,
 } from "@luixtech/ui/table";
 import {
   PencilSimpleIcon,
@@ -23,7 +24,6 @@ import { toast } from "sonner";
 import { usersApi, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { RowActionsMenu } from "@/components/row-actions-menu";
-import { useClientCrudTable } from "@/hooks/use-crud-table";
 import { EditUserDialog, ROLE_OPTIONS } from "./edit-dialog";
 
 function matchesUser(user: User, term: string): boolean {
