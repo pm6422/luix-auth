@@ -1,7 +1,6 @@
 package com.luixtech.auth.resourceserver.controller;
 
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,7 +19,7 @@ public class MessageController {
         return ResponseEntity.ok(Map.of(
                 "caller", authentication.getName(),
                 "roles", authentication.getAuthorities().stream()
-                        .map(GrantedAuthority::getAuthority)
+                        .map(authority -> authority.getAuthority())
                         .filter(authority -> authority.startsWith("ROLE_"))
                         .toList(),
                 "messages", List.of("Hello from the resource server")));
