@@ -37,9 +37,9 @@ class OidcFlowTest extends ServerTest {
         assertThat(provider.get("userinfo_endpoint").asString()).isEqualTo(APP_URL + "/oidc/me");
         assertThat(provider.get("end_session_endpoint").asString()).isEqualTo(APP_URL + "/oidc/session/end");
         assertThat(provider.get("id_token_signing_alg_values_supported").values())
-                .extracting(JsonNode::asString).containsExactly("ES384");
+                .extracting(value -> value.asString()).containsExactly("ES384");
         assertThat(provider.get("scopes_supported").values())
-                .extracting(JsonNode::asString).containsExactlyInAnyOrder(SCOPE.split(" "));
+                .extracting(value -> value.asString()).containsExactlyInAnyOrder(SCOPE.split(" "));
     }
 
     @Test

@@ -163,7 +163,7 @@ public class ApplicationService {
         if (values == null) {
             return List.of();
         }
-        return values.stream().filter(StringUtils::hasText).map(String::trim).distinct().toList();
+        return values.stream().filter(StringUtils::hasText).map(value -> value.trim()).distinct().toList();
     }
 
     private static String trim(String value) {

@@ -28,7 +28,7 @@ public class SocialClients {
     }
 
     public List<String> getProviders() {
-        return registrations.stream().map(ClientRegistration::getRegistrationId).toList();
+        return registrations.stream().map(registration -> registration.getRegistrationId()).toList();
     }
 
     private void add(CommonOAuth2Provider template, SocialProvider provider, ApplicationProperties.SocialClient client,

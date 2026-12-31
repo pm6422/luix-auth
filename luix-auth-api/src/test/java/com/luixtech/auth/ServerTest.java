@@ -20,7 +20,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.CookieManager;
-import java.net.HttpCookie;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -164,7 +163,7 @@ public abstract class ServerTest {
         public String cookie(String name) {
             return cookies.getCookieStore().getCookies().stream()
                     .filter(cookie -> name.equals(cookie.getName()))
-                    .map(HttpCookie::getValue)
+                    .map(cookie -> cookie.getValue())
                     .findFirst()
                     .orElse(null);
         }

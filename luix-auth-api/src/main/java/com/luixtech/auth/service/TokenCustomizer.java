@@ -42,7 +42,7 @@ public class TokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingContext
             return;
         }
         AppUser user = appUserRepository.findById(context.getPrincipal().getName())
-                .filter(AppUser::isEnabled)
+                .filter(found -> found.isEnabled())
                 .orElseThrow(() -> new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT));
         if (accessToken && context.getAuthorizedScopes().contains(UserClaimsService.ROLES)) {
             context.getClaims().claim(UserClaimsService.ROLES, userClaimsService.getRoles(user));

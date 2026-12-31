@@ -83,10 +83,10 @@ public class LoginService {
             log.warn("Too many failed sign-ins for [{}].", key);
             throw new LoginException(LoginException.Reason.TOO_MANY_ATTEMPTS);
         }
-        boolean hasPassword = user != null && user.getPasswordHash() != null;
+        String storedHash = user != null ? user.getPasswordHash() : null;
         // Takes the same time for unknown users, so that nobody can find out who exists
-        String hash = hasPassword ? user.getPasswordHash() : getUnknownUserHash();
-        if (!passwordEncoder.matches(password, hash) || !hasPassword) {
+        String hash = storedHash != null ? storedHash : getUnknownUserHash();
+        if (!passwordEncoder.matches(password, hash) || storedHash == null) {
             throw new LoginException(LoginException.Reason.INVALID_CREDENTIALS);
         }
         loginAttemptRepository.deleteByKey(key);

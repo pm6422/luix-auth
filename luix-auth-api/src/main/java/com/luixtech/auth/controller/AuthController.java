@@ -1,7 +1,6 @@
 package com.luixtech.auth.controller;
 
 import com.luixtech.auth.config.SocialClients;
-import com.luixtech.auth.domain.Application;
 import com.luixtech.auth.dto.AuthConfigDTO;
 import com.luixtech.auth.dto.LoginRequestDTO;
 import com.luixtech.auth.exception.EntityNotFoundException;
@@ -44,8 +43,7 @@ public class AuthController {
     @GetMapping("/application")
     public ResponseEntity<Map<String, String>> getApplication(@RequestParam String clientId) {
         return applicationService.findEnabledByClientId(clientId)
-                .map(Application::getName)
-                .map(name -> ResponseEntity.ok(Map.of("name", name)))
+                .map(application -> ResponseEntity.ok(Map.of("name", application.getName())))
                 .orElseThrow(() -> new EntityNotFoundException("Application not found"));
     }
 
