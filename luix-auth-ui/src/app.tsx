@@ -7,7 +7,7 @@ import {
   ServerUnreachable,
   useSession,
 } from "@luixtech/ui";
-import { accountApi, authApi, http } from "@/lib/api";
+import { accountApi, http } from "@/lib/api";
 import { AuthContext } from "@/lib/auth-context";
 import { readContinueUrl } from "@/lib/continue-url";
 import { AppLayout } from "@/components/app-layout";
@@ -45,7 +45,7 @@ const AccountPasswordView = lazy(() =>
 export function App() {
   const { pathname, search } = useLocation();
   const { loading, config, user, refetch, retry } = useSession({
-    getConfig: authApi.getConfig,
+    getConfig: accountApi.getConfig,
     getCurrentUser: accountApi.getCurrentUser,
     http,
   });

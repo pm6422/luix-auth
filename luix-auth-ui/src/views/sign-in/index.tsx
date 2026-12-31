@@ -7,7 +7,7 @@ import {
   LocalSignInCard,
 } from "@luixtech/ui";
 import { GithubLogoIcon, GoogleLogoIcon } from "@phosphor-icons/react";
-import { authApi, type SocialProvider } from "@/lib/api";
+import { accountApi, type SocialProvider } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { readClientId, readContinueUrl } from "@/lib/continue-url";
 import { GuestLayout } from "./guest-layout";
@@ -30,7 +30,7 @@ export function SignInPage() {
 
   const { data: application } = useQuery({
     queryKey: ["auth", "application", clientId],
-    queryFn: () => authApi.getApplication(clientId!),
+    queryFn: () => accountApi.getApplication(clientId!),
     enabled: clientId !== null,
     retry: false,
   });
@@ -62,7 +62,7 @@ export function SignInPage() {
       />
 
       <LocalSignInCard
-        login={authApi.login}
+        login={accountApi.login}
         onSignedIn={onSignedIn}
         description="Use your username or email address."
         accentClassName="text-brand"

@@ -1,8 +1,8 @@
 import axios from "axios";
-import type {
-  DisplayPreferencesPayload,
-  DisplayTimeFormat,
-  TimeZoneOption,
+import {
+  createAccountApi,
+  type AuthConfig as BaseAuthConfig,
+  type CurrentUser as BaseCurrentUser,
 } from "@luixtech/ui";
 
 export const http = axios.create({
@@ -12,28 +12,16 @@ export const http = axios.create({
 
 export type SocialProvider = "google" | "github";
 
-export interface AuthConfig {
+export interface AuthConfig extends BaseAuthConfig {
+  /** Users sign in here and not at another identity provider. */
   mode: "local";
-  /** Always null: users sign in here and not at another identity provider. */
-  oidcLoginUrl: string | null;
-  oidcOrigin: string | null;
-  rolesManaged: boolean;
   /** The buttons below the password. */
   socialProviders: SocialProvider[];
 }
 
-export interface CurrentUser {
-  id: string;
+export interface CurrentUser extends Omit<BaseCurrentUser, "email"> {
   username: string;
-  name: string;
   email: string | null;
-  picture: string | null;
-  /** Null when times follow the browser. */
-  timeZoneId: string | null;
-  timeFormatId: DisplayTimeFormat;
-  enabled: boolean;
-  roleIds: string[];
-  isAdmin: boolean;
   /** False for users who only sign in with Google or GitHub. */
   hasPassword: boolean;
 }
@@ -94,30 +82,15 @@ export interface ApplicationSecret {
   clientSecret: string | null;
 }
 
-export const authApi = {
-  getConfig: () => http.get<AuthConfig>("/auth/config").then((r) => r.data),
-  login: (body: { username: string; password: string }) =>
-    http.post("/auth/login", body),
+export const accountApi = {
+  ...createAccountApi<CurrentUser, AuthConfig>(http),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    http.put("/users/me/password", body),
+  /** The application somebody signs in to. */
   getApplication: (clientId: string) =>
     http
       .get<{ name: string }>("/auth/application", { params: { clientId } })
       .then((r) => r.data),
-};
-
-export const accountApi = {
-  /** Null when nobody is signed in. */
-  getCurrentUser: () =>
-    http
-      .get<CurrentUser>("/users/me", {
-        validateStatus: (status) => [200, 401].includes(status),
-      })
-      .then((r) => (r.status === 200 ? r.data : null)),
-  updatePreferences: (body: DisplayPreferencesPayload) =>
-    http.patch("/users/me", body),
-  changePassword: (body: { currentPassword: string; newPassword: string }) =>
-    http.put("/users/me/password", body),
-  getTimeZones: () =>
-    http.get<TimeZoneOption[]>("/time-zones").then((r) => r.data),
 };
 
 export const usersApi = {
