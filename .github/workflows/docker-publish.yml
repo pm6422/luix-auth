@@ -50,6 +50,10 @@ jobs:
   ui:
     needs: changes
     if: ${{ needs.changes.outputs.ui == 'true' || github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+    # One build of this image at a time, so an older one cannot replace a newer image.
+    concurrency:
+      group: ${{ github.workflow }}-ui-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -98,6 +102,10 @@ jobs:
   api:
     needs: changes
     if: ${{ needs.changes.outputs.api == 'true' || github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+    # One build of this image at a time, so an older one cannot replace a newer image.
+    concurrency:
+      group: ${{ github.workflow }}-api-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -153,14 +161,14 @@ jobs:
   # -------------------------------------------------------------
   # Step 3: Deploy and notify (after at least one build succeeds)
   # -------------------------------------------------------------
+  # A newer push cancels a waiting build; the images that were built are still deployed.
   deploy:
     runs-on: ubuntu-latest
     needs: [changes, ui, api]
     if: |
       always() &&
       (needs.ui.result == 'success' || needs.api.result == 'success') &&
-      needs.ui.result != 'failure' && needs.api.result != 'failure' &&
-      needs.ui.result != 'cancelled' && needs.api.result != 'cancelled'
+      needs.ui.result != 'failure' && needs.api.result != 'failure'
     steps:
       - name: Deploy with Arcane
         uses: pm6422/luix-actions/deploy@v1
