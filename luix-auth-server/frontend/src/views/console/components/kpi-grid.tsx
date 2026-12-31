@@ -27,7 +27,7 @@ export function KpiGrid() {
         const since = yesterday.toISOString()
         const sinceMs = yesterday.getTime()
 
-        const [appsCountRes, appsPrevCountRes, usersRes, usersPrevRes, sessionCountRes, sessionPrevRes, teamCountRes, teamPrevCountRes] = await Promise.all([
+        const [appsCountRes, newAppsRes, usersRes, newUsersRes, sessionCountRes, newSessionsRes, teamCountRes, newTeamsRes] = await Promise.all([
           Oauth2ClientService.count(),
           Oauth2ClientService.count(since),
           UserService.count(),
@@ -39,33 +39,32 @@ export function KpiGrid() {
         ])
 
         const currentUsers = usersRes.data
-        const prevUsers = usersPrevRes.data
+        const newUsers = newUsersRes.data
         const currentApps = appsCountRes.data
-        const prevApps = appsPrevCountRes.data
+        const newApps = newAppsRes.data
         const currentSessions = sessionCountRes.data
-        const prevSessions = sessionPrevRes.data
+        const newSessions = newSessionsRes.data
         const currentTeams = teamCountRes.data
-        const prevTeams = teamPrevCountRes.data
+        const newTeams = newTeamsRes.data
 
         setUserCount(currentUsers)
 
-        const calculateTrend = (current: number, change: number) => {
-          if (current === 0) return { trend: "+0%", isUp: true }
-          const percentage = ((change / (current - change)) * 100).toFixed(1)
-          return {
-            trend: `${change >= 0 ? '+' : ''}${percentage}%`,
-            isUp: change >= 0
-          }
+        // The counts with "since" are the entries added since yesterday
+        const calculateTrend = (current: number, added: number) => {
+          if (added === 0) return { trend: "+0%", isUp: true }
+          const previous = current - added
+          if (previous <= 0) return { trend: "New", isUp: true }
+          return { trend: `+${((added / previous) * 100).toFixed(1)}%`, isUp: true }
         }
 
         setStats({
           apps: currentApps,
           sessions: currentSessions,
           teams: currentTeams,
-          userTrend: calculateTrend(currentUsers, currentUsers - prevUsers),
-          appTrend: calculateTrend(currentApps, currentApps - prevApps),
-          sessionTrend: calculateTrend(currentSessions, currentSessions - prevSessions),
-          teamTrend: calculateTrend(currentTeams, currentTeams - prevTeams)
+          userTrend: calculateTrend(currentUsers, newUsers),
+          appTrend: calculateTrend(currentApps, newApps),
+          sessionTrend: calculateTrend(currentSessions, newSessions),
+          teamTrend: calculateTrend(currentTeams, newTeams)
         })
       } catch (error) {
         console.error("Failed to load KPI data:", error)
