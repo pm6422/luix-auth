@@ -180,7 +180,7 @@ export function UserManagement() {
               variant={user.enabled ? "warning" : "success"}
               confirmText={user.enabled ? "Disable" : "Enable"}
             >
-              {/* StatusBadge itself does not react to clicks */}
+              {/* A button, so that it works with the keyboard too */}
               <button type="button" className="cursor-pointer">
                 {badge}
               </button>
