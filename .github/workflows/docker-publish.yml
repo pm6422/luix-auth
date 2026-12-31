@@ -64,6 +64,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: luix-auth-ui/package-lock.json
+
+      - name: Check frontend
+        working-directory: luix-auth-ui
+        run: |
+          npm ci
+          npm run lint:style
+
       - name: Prepare version
         id: vars
         run: |
