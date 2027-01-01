@@ -39,7 +39,7 @@ public class SecurityConfiguration {
                         .requestMatchers("/api/auth/**", AuthPaths.SOCIAL_CALLBACK + "/**").permitAll()
                         // Disabled in production
                         .requestMatchers("/api-docs/**", "/v3/api-docs/**", "/swagger-ui/**").permitAll()
-                        .requestMatchers("/management/health").permitAll()
+                        .requestMatchers("/management/health", "/management/health/liveness").permitAll()
                         .requestMatchers("/api/users/me", "/api/users/me/**", "/api/time-zones").authenticated()
                         .anyRequest().hasAuthority(AppUser.ROLE_ADMIN))
                 // The shared sign-out sends a plain form without a token. The cookie is not sent from other sites.

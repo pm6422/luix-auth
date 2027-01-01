@@ -30,6 +30,7 @@ class ConsoleApiTest extends ServerTest {
         Browser guest = newBrowser();
         assertThat(guest.get("/api/auth/config").statusCode()).isEqualTo(200);
         assertThat(guest.get("/management/health").statusCode()).isEqualTo(200);
+        assertThat(guest.get("/management/health/liveness").statusCode()).isEqualTo(200);
         assertThat(guest.get("/api/users/me").statusCode()).isEqualTo(401);
         assertThat(guest.get("/api/users").statusCode()).isEqualTo(401);
         assertThat(guest.get("/management/metrics").statusCode()).isEqualTo(401);

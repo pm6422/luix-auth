@@ -15,5 +15,9 @@ COPY --from=jar-extractor /extracted/ ./
 USER 1000:1000
 EXPOSE 3051
 
+# Checks only the application itself, not PostgreSQL
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${SERVER_PORT:-3051}/management/health/liveness" || exit 1
+
 # Clear any legacy _JAVA_OPTIONS (e.g., stale G1GC/2g flags) to avoid GC conflicts
 ENTRYPOINT ["sh", "-c", "unset _JAVA_OPTIONS; exec java $JAVA_OPTS -jar app.jar"]
