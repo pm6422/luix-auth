@@ -18,11 +18,11 @@ import {
   type SimpleColumn,
 } from "@luixtech/ui";
 import {
-  ArrowsClockwiseIcon,
-  PencilSimpleIcon,
-  PlusIcon,
-  TrashIcon,
-} from "@phosphor-icons/react";
+  RiAddLine,
+  RiDeleteBin6Fill,
+  RiPencilFill,
+  RiRefreshLine,
+} from "@remixicon/react";
 import { toast } from "sonner";
 import {
   applicationsApi,
@@ -113,7 +113,7 @@ export function ApplicationManagement() {
                 onSelect={(e) => e.preventDefault()}
                 className="gap-2 text-xs"
               >
-                <PencilSimpleIcon size={14} /> Edit Application
+                <RiPencilFill size={14} /> Edit Application
               </DropdownMenuItem>
             </EditApplicationDialog>
             {application.type !== "SPA" && (
@@ -131,7 +131,7 @@ export function ApplicationManagement() {
                   onSelect={(e) => e.preventDefault()}
                   className="gap-2 text-xs"
                 >
-                  <ArrowsClockwiseIcon weight="regular" size={14} />
+                  <RiRefreshLine size={14} />
                   Replace Secret
                 </DropdownMenuItem>
               </ConfirmDialog>
@@ -150,7 +150,7 @@ export function ApplicationManagement() {
                 onSelect={(e) => e.preventDefault()}
                 className="gap-2 text-xs text-destructive focus:text-destructive"
               >
-                <TrashIcon size={14} /> Delete Application
+                <RiDeleteBin6Fill size={14} /> Delete Application
               </DropdownMenuItem>
             </ConfirmDialog>
           </>
@@ -244,7 +244,7 @@ export function ApplicationManagement() {
               onCreated={setSecret}
             >
               <Button size="sm" className="h-8 text-xs">
-                <PlusIcon weight="regular" size={16} />
+                <RiAddLine size={16} />
                 Add Application
               </Button>
             </EditApplicationDialog>

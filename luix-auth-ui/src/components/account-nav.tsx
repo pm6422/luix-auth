@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { AccountMenu, signOut } from "@luixtech/ui";
-import { UserIcon } from "@phosphor-icons/react";
+import { RiUserFill } from "@remixicon/react";
 import { useAuth } from "@/lib/auth-context";
 
 export function AccountNav() {
@@ -18,7 +18,7 @@ export function AccountNav() {
         items={[
           {
             label: "Account Settings",
-            icon: <UserIcon size={16} />,
+            icon: <RiUserFill size={16} />,
             onSelect: () => navigate("/account"),
           },
         ]}

@@ -15,11 +15,7 @@ import {
   type CrudColumnDef,
   useClientCrudTable,
 } from "@luixtech/ui/table";
-import {
-  PencilSimpleIcon,
-  PlusIcon,
-  TrashIcon,
-} from "@phosphor-icons/react";
+import { RiAddLine, RiDeleteBin6Fill, RiPencilFill } from "@remixicon/react";
 import { toast } from "sonner";
 import { usersApi, type User } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -212,7 +208,7 @@ export function UserManagement() {
                       onSelect={(e) => e.preventDefault()}
                       className="gap-2 text-xs"
                     >
-                      <PencilSimpleIcon size={14} /> Edit User
+                      <RiPencilFill size={14} /> Edit User
                     </DropdownMenuItem>
                   </EditUserDialog>
                   {user.id !== currentUser?.id && (
@@ -230,7 +226,7 @@ export function UserManagement() {
                         onSelect={(e) => e.preventDefault()}
                         className="gap-2 text-xs text-destructive focus:text-destructive"
                       >
-                        <TrashIcon size={14} /> Delete User
+                        <RiDeleteBin6Fill size={14} /> Delete User
                       </DropdownMenuItem>
                     </ConfirmDialog>
                   )}
@@ -297,7 +293,7 @@ export function UserManagement() {
       createDialog={
         <EditUserDialog onSaved={handlers.handleRefresh}>
           <Button size="sm" className="h-8 text-xs">
-            <PlusIcon weight="regular" size={16} />
+            <RiAddLine size={16} />
             Add User
           </Button>
         </EditUserDialog>

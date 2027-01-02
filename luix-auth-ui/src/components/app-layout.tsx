@@ -1,17 +1,17 @@
 import { LuixTechFooter, MobileNav, TopNav } from "@luixtech/ui";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { SquaresFourIcon, UserIcon, UsersIcon } from "@phosphor-icons/react";
+import { RiGroupFill, RiLayoutGridFill, RiUserFill } from "@remixicon/react";
 import { AccountNav } from "@/components/account-nav";
 import { useAuth } from "@/lib/auth-context";
 
 const ADMIN_NAV_ITEMS = [
-  { title: "Applications", href: "/applications", icon: SquaresFourIcon },
-  { title: "Users", href: "/users", icon: UsersIcon },
+  { title: "Applications", href: "/applications", icon: RiLayoutGridFill },
+  { title: "Users", href: "/users", icon: RiGroupFill },
 ];
 
 const MOBILE_NAV_ITEMS = [
   ...ADMIN_NAV_ITEMS,
-  { title: "Account", href: "/account", icon: UserIcon },
+  { title: "Account", href: "/account", icon: RiUserFill },
 ];
 
 export function AppLayout() {

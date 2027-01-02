@@ -6,7 +6,7 @@ import {
   AccountIdentityCard,
   signOut,
 } from "@luixtech/ui";
-import { LockKeyIcon } from "@phosphor-icons/react";
+import { RiLockPasswordFill } from "@remixicon/react";
 import { useAuth } from "@/lib/auth-context";
 
 export function MobileAccountHub() {
@@ -26,7 +26,7 @@ export function MobileAccountHub() {
         <AccountHubRow
           title="Password"
           description="Change your password"
-          icon={<LockKeyIcon size={18} />}
+          icon={<RiLockPasswordFill size={18} />}
           onClick={() => navigate("/account/password")}
         />
       </AccountHubPreferences>

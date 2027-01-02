@@ -5,7 +5,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@luixtech/ui";
-import { DotsThreeIcon } from "@phosphor-icons/react";
+import { RiMoreLine } from "@remixicon/react";
 
 interface RowActionsMenuProps {
   /** The name of the entry, for screen readers. */
@@ -26,7 +26,7 @@ export function RowActionsMenu({ name, children }: RowActionsMenuProps) {
             className="h-8 w-8 p-0"
             aria-label={`Actions for ${name}`}
           >
-            <DotsThreeIcon weight="bold" size={16} />
+            <RiMoreLine size={16} />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

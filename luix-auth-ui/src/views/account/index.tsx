@@ -1,13 +1,13 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AccountSettingsLayout } from "@luixtech/ui";
-import { LockKeyIcon } from "@phosphor-icons/react";
+import { RiLockPasswordFill } from "@remixicon/react";
 import { MobileAccountHub } from "./mobile-account-hub";
 
 const ITEMS = [
   {
     title: "Password",
     href: "/account/password",
-    icon: <LockKeyIcon size={18} />,
+    icon: <RiLockPasswordFill size={18} />,
   },
 ];
 

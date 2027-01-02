@@ -95,4 +95,4 @@ All are optional; steps are skipped if their secret is missing.
 
 Licensed under the [Apache License 2.0](./LICENSE.txt).
 
-Icons: [Phosphor Icons](https://phosphoricons.com) (MIT).
+Icons: [Remix Icon](https://remixicon.com) ([Remix Icon License 1.0](https://github.com/Remix-Design/RemixIcon/blob/master/License)).

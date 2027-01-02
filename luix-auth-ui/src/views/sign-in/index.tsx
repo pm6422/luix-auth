@@ -6,7 +6,7 @@ import {
   leavePage,
   LocalSignInCard,
 } from "@luixtech/ui";
-import { GithubLogoIcon, GoogleLogoIcon } from "@phosphor-icons/react";
+import { RiGithubFill, RiGoogleFill } from "@remixicon/react";
 import { accountApi, type SocialProvider } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { readClientId, readContinueUrl } from "@/lib/continue-url";
@@ -18,8 +18,8 @@ const ERROR_MESSAGES = {
 };
 
 const SOCIAL_PROVIDERS = {
-  google: { label: "Continue with Google", Icon: GoogleLogoIcon },
-  github: { label: "Continue with GitHub", Icon: GithubLogoIcon },
+  google: { label: "Continue with Google", Icon: RiGoogleFill },
+  github: { label: "Continue with GitHub", Icon: RiGithubFill },
 };
 
 export function SignInPage() {
@@ -86,7 +86,7 @@ export function SignInPage() {
                   className="h-11 flex-1"
                   onClick={() => signInWith(provider)}
                 >
-                  <Icon size={18} weight="bold" />
+                  <Icon size={18} />
                   {label}
                 </Button>
               );
